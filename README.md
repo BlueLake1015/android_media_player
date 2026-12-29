@@ -69,24 +69,25 @@ without it, remove `MANAGE_EXTERNAL_STORAGE` from `app/src/main/AndroidManifest.
 Release APKs look for a new version once a day and offer to install it. Settings > About has a button to
 check now and a switch to turn the daily check off. Android only replaces the app with one signed with the same key.
 
-Set `updateUrl` in `gradle.properties` to the address of an `update.json` on your web server, such as
-`https://example.com/xvplayer/update.json`. Apps keep using the address they were built with. While it is empty, the
-app doesn't look for updates. Debug builds and the bundle for Google Play never do.
+The new versions come from [our own update server](update-server/README.md). Its address is `updateUrl` in
+`gradle.properties`. Apps keep using the address they were built with. While it is empty, the app doesn't look for
+updates. Debug builds and the bundle for Google Play never do.
 
 To make a release:
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and describe the changes in
-   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
+   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. Commit and push.
 2. Run `tools/release.sh`. It builds the APKs with [our own libVLC](xvcore/README.md#libvlc-from-source), signs them
    and writes `update.json`, all in `app/build/outputs/release`. Test the APKs.
-3. Upload that folder's files to the folder of `updateUrl`, with `update.json` last. From then on, everyone who has
-   the app is offered the update.
+3. Run `tools/publish.py user@updates.example.com:/srv/updates/xvplayer` to upload them. From then on, everyone who
+   has the app is offered the update.
 
-The script expects the signing key in `~/xvplayer-signing`; `XVPLAYER_KEYSTORE` and
+`release.sh` expects the signing key in `~/xvplayer-signing`; `XVPLAYER_KEYSTORE` and
 `XVPLAYER_KEYSTORE_PASSWORD_FILE` change that.
 
-Any server that answers like this works. `files` needs one of the processor types `arm64-v8a`, `armeabi-v7a`, `x86_64`
-and `x86`, or `universal` for all of them. A `url` can also be a full address elsewhere.
+This is what `update.json` looks like. Any server that answers like this works. `files` needs one of the processor
+types `arm64-v8a`, `armeabi-v7a`, `x86_64` and `x86`, or `universal` for all of them. A `url` can also be a full
+address elsewhere.
 
 ```json
 {

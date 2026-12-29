@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the release APKs with our own libVLC, signs them and describes them in an update.json.
-# Upload the result to the folder of updateUrl to offer it to everyone who has the app.
+# tools/publish.py uploads the result.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -30,6 +30,14 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86 universal; do
     "$tools/apksigner" verify "$apk"
 done
 
+permissions=$("$tools/aapt2" dump permissions "$output/xvplayer-v$version-universal.apk")
+if [[ $permissions != *REQUEST_INSTALL_PACKAGES* ]]; then
+    ls -lh "$output"
+    echo "XvPlayer $version ($code) is in $output."
+    echo "It won't look for updates, because updateUrl in gradle.properties is empty. So it can't be published."
+    exit
+fi
+
 python3 - "$output" "$version" "$code" "$notes" <<'PYTHON'
 import hashlib, json, pathlib, sys
 
@@ -49,8 +57,4 @@ pathlib.Path(output, "update.json").write_text(json.dumps(description, indent=2,
 PYTHON
 
 ls -lh "$output"
-echo "XvPlayer $version ($code) is in $output. Nothing has been uploaded."
-permissions=$("$tools/aapt2" dump permissions "$output/xvplayer-v$version-universal.apk")
-if [[ $permissions != *REQUEST_INSTALL_PACKAGES* ]]; then
-    echo "This version won't look for updates, because updateUrl in gradle.properties is empty."
-fi
+echo "XvPlayer $version ($code) is in $output. Test it, then upload it with tools/publish.py."

@@ -1,0 +1,27 @@
+# Serves the app's updates. Caddy gets the HTTPS certificate for the domain by itself.
+{$UPDATE_SITE:updates.example.com} {
+	root * {$UPDATE_FILES:/srv/updates}
+
+	@write not method GET HEAD
+	respond @write 405
+
+	# Phones must always see the newest version. The APK of a version never changes.
+	@description {
+		path */update.json
+		file
+	}
+	header @description Cache-Control no-cache
+	@apk {
+		path *.apk
+		file
+	}
+	header @apk {
+		Content-Type application/vnd.android.package-archive
+		Cache-Control "public, max-age=31536000, immutable"
+	}
+	header X-Content-Type-Options nosniff
+
+	file_server {
+		hide .*
+	}
+}
