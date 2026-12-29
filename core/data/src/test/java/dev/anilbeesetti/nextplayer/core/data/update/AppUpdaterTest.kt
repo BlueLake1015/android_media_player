@@ -44,7 +44,7 @@ class AppUpdaterTest {
         AppUpdater(
             context = context,
             preferencesRepository = preferences,
-            releases = GitHubReleases(
+            endpoint = UpdateEndpoint(
                 url = server.url("/latest").toString(),
                 abis = listOf("arm64-v8a"),
             ),
@@ -149,8 +149,8 @@ class AppUpdaterTest {
     }
 
     @Test
-    fun `the same version is up to date`() = runBlocking {
-        enqueueRelease(version = "0.22.0")
+    fun `the installed version is up to date`() = runBlocking {
+        enqueueRelease(versionCode = 79)
 
         updater.check()
 
@@ -245,11 +245,11 @@ class AppUpdaterTest {
         "updates/0.23.0.apk",
     )
 
-    private fun enqueueRelease(version: String = "0.23.0") {
+    private fun enqueueRelease(versionCode: Int = 80) {
         server.enqueue(
             MockResponse().setBody(
-                """{"tag_name": "v$version", "assets": [{"name": "app-arm64-v8a.apk", "size": 3,
-                "browser_download_url": "${server.url("/file.apk")}"}]}""",
+                """{"versionCode": $versionCode, "versionName": "0.23.0", "files": {"arm64-v8a":
+                {"url": "/file.apk", "size": 3, "sha256": "$APK_SHA256"}}}""",
             ),
         )
     }
@@ -271,5 +271,8 @@ class AppUpdaterTest {
 
     private companion object {
         const val TIMEOUT = 10_000L
+
+        // Of the text "apk"
+        const val APK_SHA256 = "dd37c2d7274f7ea982cb83390c36918fee9ce8889073c44b68cdc00bdb8c3e04"
     }
 }

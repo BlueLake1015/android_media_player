@@ -17,7 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class GitHubReleasesTest {
+class UpdateEndpointTest {
     @get:Rule
     val server = MockWebServer()
 
@@ -28,18 +28,20 @@ class GitHubReleasesTest {
 
     @Test
     fun `picks the file for the first supported processor`() = runBlocking {
-        server.enqueue(MockResponse().setBody(RELEASE))
+        server.enqueue(MockResponse().setBody(VERSION))
 
-        val update = releases(
+        val update = endpoint(
             "riscv64",
             "arm64-v8a",
+            "armeabi-v7a",
         ).latest()
 
         assertEquals(
             AppUpdate(
+                versionCode = 80,
                 versionName = "0.23.0",
                 notes = "- Faster\n- Smaller",
-                url = "https://example.com/arm64",
+                url = server.url("/player/arm64.apk").toString(),
                 size = 78_000_000,
                 sha256 = "abc123",
             ),
@@ -48,33 +50,38 @@ class GitHubReleasesTest {
     }
 
     @Test
-    fun `falls back to the universal file`() = runBlocking {
-        server.enqueue(MockResponse().setBody(RELEASE))
-
-        val update = releases("x86").latest()
+    fun `falls back to the universal file, which can be on another server`() = runBlocking {
+        server.enqueue(MockResponse().setBody(VERSION))
 
         assertEquals(
-            "https://example.com/universal",
-            update?.url,
+            "https://example.com/all.apk",
+            endpoint("x86").latest()?.url,
         )
-        assertNull(update?.sha256)
     }
 
     @Test
-    fun `nothing released is no update`() = runBlocking {
-        server.enqueue(MockResponse().setResponseCode(404))
+    fun `no file for this processor is no update`() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                VERSION.replace(
+                    "universal",
+                    "mips",
+                ),
+            ),
+        )
 
-        assertNull(releases("arm64-v8a").latest())
+        assertNull(endpoint("x86").latest())
     }
 
     @Test
     fun `a server error or an unexpected answer is a failure`() {
         server.enqueue(MockResponse().setResponseCode(403))
         server.enqueue(MockResponse().setBody("<html>"))
+        server.enqueue(MockResponse().setBody("{}"))
 
-        repeat(2) {
+        repeat(3) {
             assertThrows(IOException::class.java) {
-                runBlocking { releases("arm64-v8a").latest() }
+                runBlocking { endpoint("arm64-v8a").latest() }
             }
         }
     }
@@ -88,7 +95,7 @@ class GitHubReleasesTest {
         )
         val progress = mutableListOf<Float>()
 
-        releases().download(
+        endpoint().download(
             update(sha256 = sha256(apk)),
             target,
             progress::add,
@@ -120,7 +127,7 @@ class GitHubReleasesTest {
         repeat(2) {
             assertThrows(IOException::class.java) {
                 runBlocking {
-                    releases().download(
+                    endpoint().download(
                         update(sha256 = sha256(apk)),
                         target,
                     ) {}
@@ -130,58 +137,13 @@ class GitHubReleasesTest {
         }
     }
 
-    @Test
-    fun `compares version numbers`() {
-        assertTrue(
-            isNewerVersion(
-                "0.23.0",
-                installed = "0.22.0",
-            ),
-        )
-        assertTrue(
-            isNewerVersion(
-                "0.22.10",
-                installed = "0.22.9",
-            ),
-        )
-        assertTrue(
-            isNewerVersion(
-                "1.0",
-                installed = "0.99.9",
-            ),
-        )
-        assertTrue(
-            isNewerVersion(
-                "0.22.0.1",
-                installed = "0.22.0",
-            ),
-        )
-        assertFalse(
-            isNewerVersion(
-                "0.22.0",
-                installed = "0.22.0",
-            ),
-        )
-        assertFalse(
-            isNewerVersion(
-                "0.22",
-                installed = "0.22.0",
-            ),
-        )
-        assertFalse(
-            isNewerVersion(
-                "0.21.9",
-                installed = "0.22.0",
-            ),
-        )
-    }
-
-    private fun releases(vararg abis: String) = GitHubReleases(
-        url = server.url("/latest").toString(),
+    private fun endpoint(vararg abis: String) = UpdateEndpoint(
+        url = server.url("/player/update.json").toString(),
         abis = abis.toList(),
     )
 
     private fun update(sha256: String) = AppUpdate(
+        versionCode = 80,
         versionName = "0.23.0",
         notes = "",
         url = server.url("/file.apk").toString(),
@@ -193,19 +155,16 @@ class GitHubReleasesTest {
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private companion object {
-        val RELEASE = """
+        val VERSION = """
             {
-              "tag_name": "v0.23.0",
-              "draft": false,
-              "body": "- Faster\n- Smaller\n",
-              "assets": [
-                {"name": "xvplayer-v0.23.0-universal.apk", "size": 285000000, "digest": null,
-                 "browser_download_url": "https://example.com/universal"},
-                {"name": "xvplayer-v0.23.0-x86_64.apk", "size": 90000000,
-                 "browser_download_url": "https://example.com/x86_64"},
-                {"name": "xvplayer-v0.23.0-arm64-v8a.apk", "size": 78000000, "digest": "sha256:abc123",
-                 "browser_download_url": "https://example.com/arm64"}
-              ]
+              "versionCode": 80,
+              "versionName": "0.23.0",
+              "notes": "- Faster\n- Smaller\n",
+              "files": {
+                "universal": {"url": "https://example.com/all.apk", "size": 285000000, "sha256": "def456"},
+                "armeabi-v7a": {"url": "arm.apk", "size": 62000000, "sha256": "789abc"},
+                "arm64-v8a": {"url": "arm64.apk", "size": 78000000, "sha256": "abc123"}
+              }
             }
         """.trimIndent()
     }

@@ -3,11 +3,12 @@ package dev.anilbeesetti.nextplayer.core.data.update
 import java.io.File
 
 data class AppUpdate(
+    val versionCode: Long,
     val versionName: String,
     val notes: String,
     val url: String,
     val size: Long,
-    val sha256: String?,
+    val sha256: String,
 )
 
 sealed interface AppUpdateState {

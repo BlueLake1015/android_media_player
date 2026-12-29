@@ -31,15 +31,15 @@ import org.koin.core.annotation.Single
 class AppUpdater(
     private val context: Context,
     private val preferencesRepository: PreferencesRepository,
-    private val releases: GitHubReleases,
+    private val endpoint: UpdateEndpoint,
     @Named(DiQualifiers.APPLICATION_SCOPE) private val scope: CoroutineScope,
 ) {
     private val stateInternal = MutableStateFlow<AppUpdateState>(value = AppUpdateState.Idle)
     val state: StateFlow<AppUpdateState> = stateInternal.asStateFlow()
 
     /**
-     * Only release APKs may install apps, see app/src/selfUpdate. Google Play doesn't allow it, and
-     * a debug build is another app than the released one.
+     * Only release APKs with an update address may install apps, see app/src/selfUpdate. Google Play
+     * doesn't allow it, and a debug build is another app than the released one.
      */
     val isSupported: Boolean by lazy {
         packageInfo(PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
@@ -83,7 +83,7 @@ class AppUpdater(
             )
             stateInternal.value = try {
                 if (!file.exists()) {
-                    releases.download(
+                    endpoint.download(
                         update,
                         target = file,
                     ) { progress ->
@@ -155,16 +155,12 @@ class AppUpdater(
     private suspend fun findUpdate(failure: AppUpdateState) {
         stateInternal.value = AppUpdateState.Checking
         stateInternal.value = try {
-            val update = releases.latest()
+            val update = endpoint.latest()
             preferencesRepository.updateApplicationPreferences {
                 it.copy(lastUpdateCheck = System.currentTimeMillis())
             }
-            val installed = packageInfo(flags = 0).versionName.orEmpty()
-            if (update != null && isNewerVersion(
-                    update.versionName,
-                    installed,
-                )
-            ) {
+            val installed = PackageInfoCompat.getLongVersionCode(packageInfo(flags = 0))
+            if (update != null && update.versionCode > installed) {
                 AppUpdateState.Available(update)
             } else {
                 AppUpdateState.UpToDate
@@ -208,20 +204,3 @@ class AppUpdater(
         const val TAG = "AppUpdater"
     }
 }
-
-/** Compares the numbers in version names such as 0.22.0. */
-internal fun isNewerVersion(version: String, installed: String): Boolean {
-    val new = version.versionNumbers()
-    val old = installed.versionNumbers()
-    for (index in 0 until maxOf(
-        new.size,
-        old.size,
-    )) {
-        val difference = new.getOrElse(index) { 0 } - old.getOrElse(index) { 0 }
-        if (difference != 0) return difference > 0
-    }
-    return false
-}
-
-private fun String.versionNumbers(): List<Int> =
-    substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 }

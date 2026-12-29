@@ -100,8 +100,13 @@ android {
     }
 }
 
+val updateUrl = providers.gradleProperty("updateUrl").get()
+require(updateUrl.isEmpty() || updateUrl.matches(Regex("https?://.+"))) {
+    "updateUrl must be empty or a web address, not \"$updateUrl\""
+}
+
 // Google Play, which gets the bundle, doesn't allow apps to update themselves.
-if (!isBuildingBundle) {
+if (updateUrl.isNotEmpty() && !isBuildingBundle) {
     androidComponents {
         onVariants(selector().withBuildType("release")) { variant ->
             variant.sources.manifests.addStaticManifestFile("src/selfUpdate/AndroidManifest.xml")

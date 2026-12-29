@@ -2,7 +2,7 @@ package dev.anilbeesetti.nextplayer.core.data
 
 import android.os.Build
 import dev.anilbeesetti.nextplayer.core.data.repository.NetworkConnectionRepository
-import dev.anilbeesetti.nextplayer.core.data.update.GitHubReleases
+import dev.anilbeesetti.nextplayer.core.data.update.UpdateEndpoint
 import dev.anilbeesetti.nextplayer.core.database.DatabaseModule
 import dev.anilbeesetti.nextplayer.core.datastore.di.DataStoreModule
 import dev.anilbeesetti.nextplayer.core.media.MediaModule
@@ -23,7 +23,7 @@ class DataModule {
     }
 
     @Single
-    fun providesGitHubReleases(): GitHubReleases = GitHubReleases(
+    fun providesUpdateEndpoint(): UpdateEndpoint = UpdateEndpoint(
         url = BuildConfig.UPDATE_URL,
         abis = Build.SUPPORTED_ABIS.toList(),
     )
