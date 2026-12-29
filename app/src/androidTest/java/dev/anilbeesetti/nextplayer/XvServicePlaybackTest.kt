@@ -56,9 +56,10 @@ class XvServicePlaybackTest(private val asset: String, private val expectSubtitl
     fun setUp() {
         file = File(
             context.cacheDir,
-            asset.substringAfterLast('/'),
+            asset,
         )
-        instrumentation.context.assets.open(asset).use { input ->
+        val folder = if (expectSubtitles) "subtitles/" else ""
+        instrumentation.context.assets.open("$folder$asset").use { input ->
             file.outputStream().use { input.copyTo(it) }
         }
         val token = SessionToken(
@@ -115,7 +116,11 @@ class XvServicePlaybackTest(private val asset: String, private val expectSubtitl
             player.prepare()
             player.play()
         }
-        await("playback") { player.isPlaying && player.currentPosition > 300 }
+        // The first video after installation waits for libVLC's font list.
+        await(
+            "playback",
+            timeoutMs = 60_000,
+        ) { player.isPlaying && player.currentPosition > 300 }
         await("audio tracks") {
             player.groups(C.TRACK_TYPE_AUDIO).size == info.audioStreams.size
         }
@@ -175,8 +180,8 @@ class XvServicePlaybackTest(private val asset: String, private val expectSubtitl
         return result!!.getOrThrow()
     }
 
-    private fun await(description: String, condition: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + 15_000
+    private fun await(description: String, timeoutMs: Long = 15_000, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             if (onMain(condition)) return
             onMain { player.playerError }?.let {
@@ -196,6 +201,7 @@ class XvServicePlaybackTest(private val asset: String, private val expectSubtitl
     }
 
     companion object {
+        /** The names must not contain "/", because the test orchestrator uses them as file names. */
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun samples(): List<Array<Any>> = listOf(
@@ -214,6 +220,7 @@ class XvServicePlaybackTest(private val asset: String, private val expectSubtitl
                 false,
             )
         } + listOf(
+            "alignment.mkv",
             "basic.srt.mkv",
             "bitmap.sup.mkv",
             "captions.vtt.webm",
@@ -225,7 +232,7 @@ class XvServicePlaybackTest(private val asset: String, private val expectSubtitl
             "vobsub.mkv",
         ).map {
             arrayOf<Any>(
-                "subtitles/$it",
+                it,
                 true,
             )
         }

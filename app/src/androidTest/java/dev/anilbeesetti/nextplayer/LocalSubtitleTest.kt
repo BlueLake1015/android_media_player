@@ -26,6 +26,7 @@ import dev.anilbeesetti.nextplayer.feature.player.model.DecoderMode
 import dev.anilbeesetti.nextplayer.feature.player.service.CustomCommands
 import dev.anilbeesetti.nextplayer.feature.player.service.PlayerService
 import dev.anilbeesetti.nextplayer.feature.player.state.VideoZoomAndContentScaleState
+import dev.xvcore.XvCore
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -49,6 +50,7 @@ class LocalSubtitleTest {
     @Test
     fun changingZoomModeKeepsHwPlusVideoWithSavedSubtitleLoaded() {
         val context = instrumentation.targetContext
+        XvCore.prepare(context)
         val directory = File(
             context.cacheDir,
             "zoom-subtitle-${System.nanoTime()}",
