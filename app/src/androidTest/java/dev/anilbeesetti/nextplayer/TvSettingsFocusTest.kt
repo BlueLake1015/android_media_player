@@ -1,5 +1,6 @@
 package dev.anilbeesetti.nextplayer
 
+import android.os.Build
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -57,10 +58,17 @@ class TvSettingsFocusTest {
         press(Key.DirectionDown)
         press(Key.DirectionCenter)
         focused(R.string.mark_last_played_media)
-        press(Key.DirectionDown)
-        focused(R.string.manage_folders)
-        press(Key.DirectionDown)
-        focused(R.string.thumbnail_generation)
+        for (row in listOfNotNull(
+            R.string.mark_new_media,
+            R.string.manage_folders,
+            R.string.all_files_access.takeIf { Build.VERSION.SDK_INT >= Build.VERSION_CODES.R },
+            R.string.watch_history,
+            R.string.network_watch_history,
+            R.string.thumbnail_generation,
+        )) {
+            press(Key.DirectionDown)
+            focused(id = row)
+        }
         press(Key.DirectionCenter)
         composeRule.onNodeWithContentDescription(
             label = text(R.string.navigate_up),
