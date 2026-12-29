@@ -64,6 +64,25 @@ Google Play accepts this permission only for some kinds of app and reviews each 
 without it, remove `MANAGE_EXTERNAL_STORAGE` from `app/src/main/AndroidManifest.xml`, and
 `AllFilesAccessDialog` and the settings switch that lead to it.
 
+## Updates
+
+Release APKs look for a new version once a day and offer to install it. Settings > About has a button to
+check now and a switch to turn the daily check off. New versions come from this repository's
+[GitHub releases](../../releases); `updateUrl` in `gradle.properties` changes that. Android only replaces the app
+with one signed with the same key.
+
+To make a release:
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and describe the changes in
+   `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. Commit and push.
+2. Run `tools/release.sh` to build and sign the APKs with [our own libVLC](xvcore/README.md#libvlc-from-source),
+   and test them.
+3. Run `tools/release.sh --publish` to put them on GitHub. From then on, everyone who has the app is offered
+   the update.
+
+The script expects the signing key in `~/xvplayer-signing`; `XVPLAYER_KEYSTORE` and
+`XVPLAYER_KEYSTORE_PASSWORD_FILE` change that. Debug builds and the bundle for Google Play don't update themselves.
+
 ## Features
 
 - Native Android app with simple and easy-to-use interface
@@ -88,6 +107,7 @@ without it, remove `MANAGE_EXTERNAL_STORAGE` from `app/src/main/AndroidManifest.
 - Search Functionality
 - Subtitle delay
 - Network storage support (SMB/FTP/SFTP/WebDAV)
+- Installs its own [updates](#updates)
 
 ## Planned Features
 
