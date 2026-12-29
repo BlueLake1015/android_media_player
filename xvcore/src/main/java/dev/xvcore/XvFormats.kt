@@ -123,7 +123,7 @@ object XvFormats {
 
     /**
      * Schemes of network streams, for recognising links. Playback isn't limited to these.
-     * SRT is missing because VideoLAN's Android build of libVLC leaves it out.
+     * SRT plays only with libVLC built from source, see xvcore/README.md.
      */
     val streamSchemes: Set<String> = setOf(
         "ftp",
@@ -151,6 +151,7 @@ object XvFormats {
         "satip",
         "sftp",
         "smb",
+        "srt",
         "tcp",
         "udp",
         "udplite",

@@ -11,8 +11,6 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven { url = uri("https://jitpack.io") }
-        // Use your own libVLC build, see xvcore/README.md: -PlibVlcRepo=/path/to/maven/repo
-        providers.gradleProperty("libVlcRepo").orNull?.let { maven { url = uri(it) } }
     }
 }
 
@@ -32,5 +30,10 @@ include(":feature:player")
 include(":feature:settings")
 include(":feature:videopicker")
 include(":xvcore")
+// Builds libVLC from source instead of using VideoLAN's published library, see xvcore/README.md.
+if (providers.gradleProperty("libVlc").orNull == "source") {
+    include(":libvlc")
+    project(":libvlc").projectDir = file("xvcore/libvlc")
+}
 include(":ktlint-rules")
 project(":ktlint-rules").projectDir = file("tools/ktlint-rules")

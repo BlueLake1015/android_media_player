@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: XvCore <xvcore@localhost>
+Date: Tue, 29 Dec 2026 11:12:39 +0100
+Subject: [PATCH] Fix a hardware decoder that never stops
+
+---
+ modules/codec/omxil/mediacodec.c | 16 +++++++++++++---
+ 1 file changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/modules/codec/omxil/mediacodec.c b/modules/codec/omxil/mediacodec.c
+index 68e968e..f5ff349 100644
+--- a/modules/codec/omxil/mediacodec.c
++++ b/modules/codec/omxil/mediacodec.c
+@@ -167,6 +167,8 @@ static void RemoveInflightPictures(decoder_t *);
+ /*****************************************************************************
+  * Module descriptor
+  *****************************************************************************/
++#define OUT_THREAD_TIMEOUT INT64_C(100000) /* 100 ms */
++
+ #define DIRECTRENDERING_TEXT "Android direct rendering"
+ #define DIRECTRENDERING_LONGTEXT \
+     "Enable Android direct rendering using opaque buffers."
+@@ -1299,9 +1301,10 @@ static void *OutThread(void *data)
+ 
+         vlc_mutex_unlock(&p_sys->lock);
+ 
+-        /* Wait for an output buffer. This function returns when a new output
+-         * is available or if output is flushed. */
+-        i_index = p_sys->api.dequeue_out(&p_sys->api, -1);
++        /* Wait for an output buffer. A flush that comes in here, before
++         * dequeue_out, can't wake it up. So don't wait forever, and check
++         * regularly if there is one. */
++        i_index = p_sys->api.dequeue_out(&p_sys->api, OUT_THREAD_TIMEOUT);
+ 
+         vlc_mutex_lock(&p_sys->lock);
+ 
+@@ -1322,6 +1325,13 @@ static void *OutThread(void *data)
+             }
+         }
+ 
++        if (i_index == MC_API_INFO_TRYAGAIN)
++        {
++            vlc_restorecancel(canc);
++            vlc_testcancel();
++            continue;
++        }
++
+         /* Process output returned by dequeue_out */
+         if (i_index >= 0 || i_index == MC_API_INFO_OUTPUT_FORMAT_CHANGED
+          || i_index == MC_API_INFO_OUTPUT_BUFFERS_CHANGED)
+-- 
+2.43.0
+

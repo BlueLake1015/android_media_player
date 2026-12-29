@@ -19,7 +19,8 @@ HTTP, HLS, DASH, RTSP, RTP, UDP multicast, RTMP, RIST, MMS, NFS, UPnP and so on.
 PLS, XSPF, ASX), ZIP archives and links that redirect are expanded, and their entries become the
 queue. DVD images (ISO) play too.
 
-VideoLAN's Android build has no SRT and no YouTube support, so those need a libVLC build of your own.
+VideoLAN's published library has no SRT support. [Building libVLC from source](#libvlc-from-source) adds
+it. YouTube links don't play.
 
 There are three exceptions, all in `XvSources`:
 
@@ -47,12 +48,16 @@ ready before anyone opens a video. A video opened earlier waits for it; audio fi
 
 ```kotlin
 val player = XvPlayer.Builder(context)
-    .setConfig(XvConfig(vlcOptions = listOf("--deinterlace=1", "--video-filter=sharpen")))
+    .setConfig(XvConfig(vlcOptions = listOf("--deinterlace=1", "--video-filter=adjust", "--contrast=1.2")))
     .setItemOptionsProvider { item -> XvItemOptions(decoderMode = XvDecoderMode.FFMPEG) }
     .build()
 ```
 
 The app sets its options in `feature/player/.../service/XvCoreSettings.kt`.
+
+Video filters, and deinterlacing, need `XvDecoderMode.FFMPEG` or `HARDWARE_COPY`. With `AUTO`, hardware
+decoded pictures go straight to the screen, so filters change nothing. libVLC ignores options and filters
+it doesn't have; to see which modules it loads, add `-vv` to the options and read the log.
 
 **A different engine.** Implement `XvEngine` and pass it to `XvPlayer.Builder.setEngine`. Tests do
 this with `FakeEngine`.
@@ -60,16 +65,48 @@ this with `FakeEngine`.
 **FFmpeg.** Edit `ffmpeg/config.sh` to change the version, codecs or build flags, and put source
 changes in `ffmpeg/patches/*.patch`. The next Gradle build rebuilds FFmpeg by itself.
 
-**libVLC.** The app uses VideoLAN's published build, set by `libvlc` in
-`gradle/libs.versions.toml`. To change VLC itself, or the FFmpeg that plays video, build
-[libvlcjni](https://code.videolan.org/videolan/libvlcjni) (branch `libvlcjni-3.x`), publish it to a
-Maven folder, then build the app with:
+**libVLC.** By default the app uses VideoLAN's published build, set by `libvlc` in
+`gradle/libs.versions.toml`. To change VLC itself, or the FFmpeg that plays video, build it from source.
+
+## libVLC from source
 
 ```sh
-./gradlew assembleDebug -PlibVlcRepo=/path/to/maven/repo
+./gradlew assembleDebug -PlibVlc=source
 ```
 
-Give your build its own version number and use it for `libvlc`, or Gradle may pick the published one.
+This downloads libVLC's source, compiles it and uses it instead of the published library. To always
+build this way, add `libVlc=source` to `gradle.properties`. Later builds only redo what changed.
+
+| To change | Do this |
+| --- | --- |
+| Modules, libraries and features | Edit `libvlc/config.sh` |
+| VLC | Edit the source in `.libvlc/libvlcjni/vlc` and build |
+| VLC's Java classes and JNI | Edit the source in `.libvlc/libvlcjni/libvlc` and build |
+| The FFmpeg that plays video | Put changes to its source in `libvlc/patches/ffmpeg/*.patch`. Its build flags are in `vlc/contrib/src/ffmpeg/rules.mak` |
+| The VLC version | Set both commits in `libvlc/config.sh`; `VLC_TESTED_HASH` in libvlcjni's `buildsystem/get-vlc.sh` names the VLC commit that goes with a libvlcjni commit |
+
+The `.libvlc` folder isn't part of the repository, so save your edits as a patch. Every build applies the
+patches in `libvlc/patches`:
+
+```sh
+xvcore/libvlc/save-patch.sh vlc "Fix the clock of live streams"
+```
+
+Out of the box this build differs from the published one in three ways:
+
+- It plays `srt://` streams.
+- It has the `sharpen` video filter.
+- It fixes a race that once in a while keeps a hardware decoder from ever stopping. With the published
+  library, playback then hangs until the player's surface changes.
+
+It needs Linux with the usual build tools (`autoconf automake libtool make cmake meson ninja-build gettext
+flex bison gperf nasm patch pkg-config unzip`), a JDK, and the NDK named in `gradle/libs.versions.toml`. The
+32-bit CPU types also need the older NDK named in `libvlc/config.sh`:
+`sdkmanager "ndk;21.4.7075529"`.
+
+The first build takes about 10 minutes per CPU type on a 32-core computer, and about 4 GB of disk space
+for each. Build one type while developing, with `-PxvcoreAbis=arm64-v8a`; a small change then takes a
+minute or two.
 
 ## Diagnosing
 
@@ -93,4 +130,6 @@ picture itself, so they can't be dragged to a new position. DRM-protected stream
 
 ## Licences
 
-libVLC is LGPL-2.1 and this FFmpeg build is LGPL-2.1 or later. The app is GPL-3.0, like Next Player.
+libVLC is LGPL-2.1 and this FFmpeg build is LGPL-2.1 or later. libVLC is compiled with libraries under the
+GPL, such as the ones that play DVDs, so the compiled library as a whole falls under the GPL. The app is
+GPL-3.0, like Next Player.

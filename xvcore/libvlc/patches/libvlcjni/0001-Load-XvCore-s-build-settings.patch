@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: XvCore <xvcore@localhost>
+Date: Tue, 29 Dec 2026 10:14:02 +0100
+Subject: [PATCH] Load XvCore's build settings
+
+---
+ buildsystem/compile-libvlc.sh | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/buildsystem/compile-libvlc.sh b/buildsystem/compile-libvlc.sh
+index b67c1e6..9a395c0 100755
+--- a/buildsystem/compile-libvlc.sh
++++ b/buildsystem/compile-libvlc.sh
+@@ -451,6 +451,10 @@ VLC_MODULE_BLACKLIST="
+     .dummy
+ "
+ 
++if [ -n "$XV_LIBVLC_SETTINGS" ]; then
++    . "$XV_LIBVLC_SETTINGS"
++fi
++
+ ###########################
+ # Build buildsystem tools #
+ ###########################
+-- 
+2.43.0
+

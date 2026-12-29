@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: XvCore <xvcore@localhost>
+Date: Tue, 29 Dec 2026 10:14:02 +0100
+Subject: [PATCH] Apply XvCore's FFmpeg patches
+
+---
+ contrib/src/ffmpeg/rules.mak | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/contrib/src/ffmpeg/rules.mak b/contrib/src/ffmpeg/rules.mak
+index e4b5595b59..27c84d23ca 100644
+--- a/contrib/src/ffmpeg/rules.mak
++++ b/contrib/src/ffmpeg/rules.mak
+@@ -264,6 +264,9 @@ endif
+ ifdef USE_LIBAV
+ 	$(APPLY) $(SRC)/ffmpeg/libav_gsm.patch
+ endif
++	for patch in $(sort $(wildcard $(SRC)/ffmpeg/xvcore/*.patch)); do \
++		(cd $(UNPACK_DIR) && patch -p1) < "$$patch" || exit 1; \
++	done
+ 	$(MOVE)
+ 
+ .ffmpeg: ffmpeg
+-- 
+2.43.0
+
