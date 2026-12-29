@@ -267,7 +267,8 @@ class LocalVaultRepository(
     private fun insertPendingItem(entity: HiddenVideoEntity): InsertedItem? {
         val resolver = context.contentResolver
         val mimeType = MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(File(entity.vaultPath).extension.lowercase()) ?: "video/*"
+            .getMimeTypeFromExtension(File(entity.vaultPath).extension.lowercase())
+            ?: "application/octet-stream"
 
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
@@ -298,11 +299,19 @@ class LocalVaultRepository(
             }
         }
 
-        val collection = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        // The video collection rejects types that Android doesn't label as video, such as RMVB.
+        val isLabelledVideo = mimeType.startsWith(prefix = "video/")
+        val collection = if (isLabelledVideo) {
+            MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        } else {
+            MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        }
         val originalDir = relativePathFor(entity.originalPath)
         val candidateDirs = listOfNotNull(
             originalDir,
             DEFAULT_RESTORE_DIR,
+            // The only place for these files after "All files access" is turned off.
+            (Environment.DIRECTORY_DOWNLOADS + "/").takeUnless { isLabelledVideo },
         ).distinct()
 
         return candidateDirs.firstNotNullOfOrNull { relativePath ->

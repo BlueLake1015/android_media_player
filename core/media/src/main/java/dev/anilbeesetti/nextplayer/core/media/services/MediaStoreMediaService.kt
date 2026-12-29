@@ -1,5 +1,6 @@
 package dev.anilbeesetti.nextplayer.core.media.services
 
+import android.app.AppOpsManager
 import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
@@ -11,8 +12,13 @@ import android.provider.MediaStore
 import android.util.LruCache
 import androidx.annotation.RequiresApi
 import dev.anilbeesetti.nextplayer.core.common.di.DiQualifiers
+import dev.anilbeesetti.nextplayer.core.common.extensions.FILES_COLLECTION_URI
+import dev.anilbeesetti.nextplayer.core.common.extensions.UNLABELLED_VIDEO_EXTENSIONS
 import dev.anilbeesetti.nextplayer.core.common.extensions.VIDEO_COLLECTION_URI
+import dev.anilbeesetti.nextplayer.core.common.extensions.getMediaContentUri
+import dev.anilbeesetti.nextplayer.core.common.extensions.isMediaStoreFile
 import dev.anilbeesetti.nextplayer.core.common.extensions.prettyName
+import dev.anilbeesetti.nextplayer.core.common.hasAllFilesAccess
 import dev.xvcore.XvMediaInfo
 import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
@@ -38,6 +44,7 @@ import org.koin.core.annotation.Single
  * This implementation provides a simple, flat view of media:
  * - Videos are fetched recursively from the specified folder path
  * - Folders are derived from video parent directories
+ * - With "All files access", videos that Android doesn't label as video are included
  */
 @Single
 class MediaStoreMediaService(
@@ -51,6 +58,9 @@ class MediaStoreMediaService(
 
     companion object {
         private const val OBSERVER_DEBOUNCE_MS = 250L
+
+        /** The public name of an operation whose constant is hidden in the SDK. */
+        private const val OP_ALL_FILES_ACCESS = "android:manage_external_storage"
 
         private val VIDEO_PROJECTION = arrayOf(
             MediaStore.Video.Media._ID,
@@ -79,13 +89,31 @@ class MediaStoreMediaService(
                 trySend(element = Unit)
             }
         }
-        context.contentResolver.registerContentObserver(
+        for (collection in listOf(
             VIDEO_COLLECTION_URI,
-            true,
-            observer,
-        )
+            FILES_COLLECTION_URI,
+        )) {
+            context.contentResolver.registerContentObserver(
+                collection,
+                true,
+                observer,
+            )
+        }
+        // Turning on "All files access" in the system settings adds videos to the library.
+        val appOps = context.getSystemService(AppOpsManager::class.java)
+        val accessListener = AppOpsManager.OnOpChangedListener { _, _ -> trySend(element = Unit) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            appOps.startWatchingMode(
+                OP_ALL_FILES_ACCESS,
+                context.packageName,
+                accessListener,
+            )
+        }
         trySend(element = Unit)
-        awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+        awaitClose {
+            context.contentResolver.unregisterContentObserver(observer)
+            appOps.stopWatchingMode(accessListener)
+        }
     }
         .debounce(OBSERVER_DEBOUNCE_MS.milliseconds)
         .shareIn(
@@ -160,7 +188,12 @@ class MediaStoreMediaService(
                 null,
             )?.use { cursor ->
                 if (!cursor.moveToFirst()) return@withContext null
-                cursor.toMediaVideo()
+                // A file address can also belong to a video, which the library lists as a video.
+                val isUnlabelled = uri.isMediaStoreFile &&
+                    context.getMediaContentUri(uri = uri)?.isMediaStoreFile == true
+                cursor.toMediaVideo(
+                    collection = if (isUnlabelled) FILES_COLLECTION_URI else VIDEO_COLLECTION_URI,
+                )
             }
         } catch (e: Exception) {
             // uri isn't a MediaStore video uri (e.g. a vault FileProvider uri) and the
@@ -201,8 +234,30 @@ class MediaStoreMediaService(
     private fun File.walkUp() = generateSequence(seed = parentFile) { it.parentFile }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private fun queryTrashVideos(): List<MediaVideo> {
+    private fun queryTrashVideos(): List<MediaVideo> =
+        queryTrash(collection = VIDEO_COLLECTION_URI) + queryUnlabelledVideos { selection, args ->
+            queryTrash(
+                collection = FILES_COLLECTION_URI,
+                selection = selection,
+                selectionArgs = args,
+            )
+        }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun queryTrash(
+        collection: Uri,
+        selection: String? = null,
+        selectionArgs: Array<String>? = null,
+    ): List<MediaVideo> {
         val queryArgs = Bundle().apply {
+            putString(
+                android.content.ContentResolver.QUERY_ARG_SQL_SELECTION,
+                selection,
+            )
+            putStringArray(
+                android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS,
+                selectionArgs,
+            )
             putInt(
                 MediaStore.QUERY_ARG_MATCH_TRASHED,
                 MediaStore.MATCH_ONLY,
@@ -216,9 +271,9 @@ class MediaStoreMediaService(
                 android.content.ContentResolver.QUERY_SORT_DIRECTION_DESCENDING,
             )
         }
-        return queryVideoCursor {
+        return queryVideoCursor(collection = collection) {
             context.contentResolver.query(
-                VIDEO_COLLECTION_URI,
+                collection,
                 VIDEO_PROJECTION,
                 queryArgs,
                 null,
@@ -226,39 +281,83 @@ class MediaStoreMediaService(
         }
     }
 
-    private fun queryVideos(folderPath: String?): List<MediaVideo> {
+    private fun queryVideos(folderPath: String?): List<MediaVideo> = queryCollection(
+        collection = VIDEO_COLLECTION_URI,
+        folderPath = folderPath,
+    ) + queryUnlabelledVideos { selection, args ->
+        queryCollection(
+            collection = FILES_COLLECTION_URI,
+            folderPath = folderPath,
+            filter = selection,
+            filterArgs = args,
+        )
+    }
+
+    /** Runs [query] with a filter for the videos that the video collection leaves out. */
+    private fun queryUnlabelledVideos(
+        query: (selection: String, args: Array<String>) -> List<MediaVideo>,
+    ): List<MediaVideo> {
+        if (!context.hasAllFilesAccess()) return emptyList()
+        val extensions = UNLABELLED_VIDEO_EXTENSIONS.joinToString(separator = " OR ") {
+            "${MediaStore.Files.FileColumns.DATA} LIKE ?"
+        }
+        val videos = query(
+            "${MediaStore.Files.FileColumns.MEDIA_TYPE} != " +
+                "${MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO} AND ($extensions)",
+            UNLABELLED_VIDEO_EXTENSIONS.map { "%.$it" }.toTypedArray(),
+        )
+        // The video collection leaves out hidden folders, so this has to as well.
+        val hiddenFolders = videos.map { it.parentPath }.distinct()
+            .filterTo(destination = mutableSetOf()) { File(it).isHiddenFromLibrary() }
+        return videos.filterNot {
+            it.parentPath in hiddenFolders || it.displayName.startsWith(prefix = ".")
+        }
+    }
+
+    private fun File.isHiddenFromLibrary(): Boolean =
+        generateSequence(seed = this) { it.parentFile }.any {
+            it.name.startsWith(prefix = ".") || File(
+                it,
+                MediaStore.MEDIA_IGNORE_FILENAME,
+            ).exists()
+        }
+
+    private fun queryCollection(
+        collection: Uri,
+        folderPath: String?,
+        filter: String? = null,
+        filterArgs: Array<String> = emptyArray(),
+    ): List<MediaVideo> {
         // A null folderPath scans every storage volume (e.g. SD cards / USB OTG). For a specific
         // folder, match it and its descendants, escaping LIKE metacharacters ('%', '_') in the path.
-        val selection = if (folderPath == null) {
-            null
-        } else {
+        val folderFilter = folderPath?.let {
             "${MediaStore.Video.Media.DATA} LIKE ? ESCAPE '\\'"
         }
-        val selectionArgs = if (folderPath == null) {
-            null
-        } else {
-            arrayOf("${folderPath.escapeLike()}/%")
-        }
+        val folderArgs = listOfNotNull(folderPath?.let { "${it.escapeLike()}/%" })
         val sortOrder = "${MediaStore.Video.Media.DISPLAY_NAME} ASC"
-        return queryVideoCursor {
+        return queryVideoCursor(collection = collection) {
             context.contentResolver.query(
-                VIDEO_COLLECTION_URI,
+                collection,
                 VIDEO_PROJECTION,
-                selection,
-                selectionArgs,
+                listOfNotNull(
+                    filter,
+                    folderFilter,
+                ).joinToString(separator = " AND ")
+                    .ifEmpty { null },
+                (filterArgs.toList() + folderArgs).toTypedArray().takeIf { it.isNotEmpty() },
                 sortOrder,
             )
         }
     }
 
-    private fun queryVideoCursor(query: () -> Cursor?): List<MediaVideo> {
+    private fun queryVideoCursor(collection: Uri, query: () -> Cursor?): List<MediaVideo> {
         val mediaVideos = mutableListOf<MediaVideo>()
         val cursor = checkNotNull(value = query()) {
             "MediaStore returned no cursor for the video query"
         }
         cursor.use {
             while (cursor.moveToNext()) {
-                val video = cursor.toMediaVideo() ?: continue
+                val video = cursor.toMediaVideo(collection = collection) ?: continue
                 mediaVideos.add(element = video)
             }
         }
@@ -292,7 +391,7 @@ class MediaStoreMediaService(
      * and made vault playback close immediately. Resolving column indices safely up front avoids
      * that crash and simply reports "not found" for any uri that isn't a MediaStore video uri.
      */
-    private fun Cursor.toMediaVideo(): MediaVideo? {
+    private fun Cursor.toMediaVideo(collection: Uri): MediaVideo? {
         val dataIndex =
             getColumnIndex(MediaStore.Video.Media.DATA).takeIf { it >= 0 } ?: return null
         val idIndex = getColumnIndex(MediaStore.Video.Media._ID).takeIf { it >= 0 } ?: return null
@@ -321,7 +420,7 @@ class MediaStoreMediaService(
             title = file.name,
             parentPath = file.parent ?: "/",
             uri = ContentUris.withAppendedId(
-                VIDEO_COLLECTION_URI,
+                collection,
                 id,
             ),
             displayName = getString(displayNameIndex) ?: file.name,
@@ -335,12 +434,12 @@ class MediaStoreMediaService(
     }
 
     private fun MediaVideo.withMissingMetadata(): MediaVideo {
+        val extension = File(path).extension.lowercase()
+        // FFmpeg can't read disc images.
+        if (extension == "iso") return this
         // shortcut: probe on IO; use background indexing if incomplete files slow initial scans.
         // Android's AVI duration estimate can be wrong for interleaved/VBR audio.
-        val preferProbeDuration = File(path).extension.equals(
-            "avi",
-            ignoreCase = true,
-        )
+        val preferProbeDuration = extension == "avi"
         if (!preferProbeDuration && duration > 0 && width > 0 && height > 0) return this
         val key = MetadataKey(
             uri,

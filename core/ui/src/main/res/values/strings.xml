@@ -610,4 +610,8 @@
     <string name="hlg" translatable="false">HLG</string>
     <string name="sdr">SDR</string>
     <string name="hdr_playback">HDR playback</string>
+    <string name="all_files_access">All files access</string>
+    <string name="all_files_access_desc">Also show types that Android hides from apps, such as RMVB, VOB and ISO</string>
+    <string name="show_all_video_files">Show all your videos?</string>
+    <string name="show_all_video_files_info">Android hides some video files from apps, such as RMVB, VOB and ISO. To see them in your library, allow all files access for %1$s in the next screen.\n\nYou can change this later in Settings, under Media library.</string>
 </resources>

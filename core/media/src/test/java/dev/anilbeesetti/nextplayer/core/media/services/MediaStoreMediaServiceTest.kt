@@ -1,10 +1,14 @@
 package dev.anilbeesetti.nextplayer.core.media.services
 
+import android.app.AppOpsManager
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Process
+import android.provider.MediaStore
+import dev.anilbeesetti.nextplayer.core.common.extensions.FILES_COLLECTION_URI
 import dev.anilbeesetti.nextplayer.core.common.extensions.VIDEO_COLLECTION_URI
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -26,8 +30,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.shadows.ShadowEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -49,11 +55,106 @@ class MediaStoreMediaServiceTest {
             "media",
             provider,
         )
+        ShadowEnvironment.addExternalDir("storage")
+        setAllFilesAccess(mode = AppOpsManager.MODE_ERRORED)
     }
 
     @After
     fun tearDown() {
         scope.cancel()
+    }
+
+    @Test
+    fun `all files access adds videos Android does not label, except hidden ones`() = runBlocking {
+        val folder = File(
+            context.cacheDir,
+            "library",
+        )
+        fun file(name: String) = File(
+            folder,
+            name,
+        ).apply {
+            parentFile!!.mkdirs()
+            writeText(text = "video")
+        }
+        try {
+            file(name = "private/${MediaStore.MEDIA_IGNORE_FILENAME}")
+            provider.video = file(name = "film.mp4")
+            provider.unlabelled = listOf(
+                "film.rmvb",
+                "private/a.rmvb",
+                "private/deeper/b.rmvb",
+                ".c.rmvb",
+                ".cache/d.rmvb",
+            ).map(transform = ::file)
+
+            assertEquals(
+                listOf("film.mp4"),
+                service.fetchVideos().map { it.displayName },
+            )
+
+            setAllFilesAccess(mode = AppOpsManager.MODE_ALLOWED)
+            val videos = service.fetchVideos()
+            assertEquals(
+                listOf(
+                    "film.mp4",
+                    "film.rmvb",
+                ),
+                videos.map { it.displayName },
+            )
+            assertEquals(
+                listOf(
+                    VIDEO_COLLECTION_URI,
+                    FILES_COLLECTION_URI,
+                ).map {
+                    Uri.withAppendedPath(
+                        it,
+                        "1",
+                    )
+                },
+                videos.map { it.uri },
+            )
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `turning on all files access refreshes the library`() = runBlocking {
+        val video = File(
+            context.cacheDir,
+            "film.rmvb",
+        ).apply { writeText(text = "video") }
+        provider.unlabelled = listOf(element = video)
+        val emissions = Channel<List<MediaVideo>>(Channel.UNLIMITED)
+        val collector = launch {
+            service.observeVideos().collect { emissions.send(element = it) }
+        }
+        try {
+            withTimeout(timeMillis = 5_000) {
+                assertEquals(
+                    emptyList<MediaVideo>(),
+                    emissions.receive(),
+                )
+                setAllFilesAccess(mode = AppOpsManager.MODE_ALLOWED)
+                assertEquals(
+                    listOf(element = "film.rmvb"),
+                    emissions.receive().map { it.displayName },
+                )
+            }
+        } finally {
+            collector.cancelAndJoin()
+            video.delete()
+        }
+    }
+
+    private fun setAllFilesAccess(mode: Int) {
+        shadowOf(context.getSystemService(AppOpsManager::class.java)).setMode(
+            "android:manage_external_storage",
+            Process.myUid(),
+            context.packageName,
+            mode,
+        )
     }
 
     @Test
@@ -140,6 +241,7 @@ class MediaStoreMediaServiceTest {
         @Volatile
         var failure: RuntimeException? = null
         var video: File? = null
+        var unlabelled: List<File> = emptyList()
         var returnNull = false
 
         override fun onCreate(): Boolean = true
@@ -154,7 +256,8 @@ class MediaStoreMediaServiceTest {
             failure?.let { throw it }
             if (returnNull) return null
             return MatrixCursor(projection).apply {
-                video?.let {
+                val files = if (uri == FILES_COLLECTION_URI) unlabelled else listOfNotNull(video)
+                files.forEach {
                     addRow(
                         arrayOf<Any>(
                             1L,

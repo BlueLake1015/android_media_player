@@ -27,6 +27,7 @@ import coil3.size.pxOrElse
 import coil3.toAndroidUri
 import coil3.util.component1
 import coil3.util.component2
+import dev.anilbeesetti.nextplayer.core.common.extensions.isMediaStoreFile
 import dev.xvcore.XvFrameGrabber
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -326,7 +327,7 @@ class VideoThumbnailDecoder(
             options: Options,
             imageLoader: ImageLoader,
         ): Decoder? {
-            if (!isApplicable(result.mimeType)) return null
+            if (!isApplicable(result)) return null
             return VideoThumbnailDecoder(
                 source = result.source,
                 options = options,
@@ -335,8 +336,12 @@ class VideoThumbnailDecoder(
             )
         }
 
-        private fun isApplicable(mimeType: String?): Boolean =
-            mimeType != null && mimeType.startsWith(prefix = "video/")
+        private fun isApplicable(result: SourceFetchResult): Boolean {
+            val metadata = result.source.metadata
+            // The library includes videos that Android doesn't label as video, such as RMVB.
+            return result.mimeType?.startsWith(prefix = "video/") == true ||
+                (metadata is ContentMetadata && metadata.uri.toAndroidUri().isMediaStoreFile)
+        }
     }
 }
 

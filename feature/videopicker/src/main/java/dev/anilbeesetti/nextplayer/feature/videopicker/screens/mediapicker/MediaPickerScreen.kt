@@ -46,6 +46,8 @@ import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
 import com.google.accompanist.permissions.shouldShowRationale
 import dev.anilbeesetti.nextplayer.core.common.extensions.isTelevision
+import dev.anilbeesetti.nextplayer.core.common.hasAllFilesAccess
+import dev.anilbeesetti.nextplayer.core.common.openAllFilesAccessSettings
 import dev.anilbeesetti.nextplayer.core.common.storagePermission
 import dev.anilbeesetti.nextplayer.core.domain.MediaHolder
 import dev.anilbeesetti.nextplayer.core.model.ApplicationPreferences
@@ -63,7 +65,9 @@ import dev.anilbeesetti.nextplayer.core.ui.components.TextIconToggleButton
 import dev.anilbeesetti.nextplayer.core.ui.components.TopLevelFabKey
 import dev.anilbeesetti.nextplayer.core.ui.components.rememberRestorableFocusState
 import dev.anilbeesetti.nextplayer.core.ui.components.tvFocusRing
+import dev.anilbeesetti.nextplayer.core.ui.composables.AllFilesAccessDialog
 import dev.anilbeesetti.nextplayer.core.ui.composables.PermissionMissingView
+import dev.anilbeesetti.nextplayer.core.ui.composables.rememberHasAllFilesAccess
 import dev.anilbeesetti.nextplayer.core.ui.designsystem.NextIcons
 import dev.anilbeesetti.nextplayer.core.ui.extensions.copy
 import dev.anilbeesetti.nextplayer.core.ui.preview.DayNightPreview
@@ -115,12 +119,14 @@ internal fun MediaPickerScreenContent(
         Modifier
     }
     val permissionState = rememberPermissionState(permission = storagePermission)
-    var wasPermissionGranted by remember { mutableStateOf(permissionState.status.isGranted) }
+    val isPermissionGranted = permissionState.status.isGranted || rememberHasAllFilesAccess()
+    var wasPermissionGranted by remember { mutableStateOf(isPermissionGranted) }
+    var showAllFilesAccessDialog by rememberSaveable { mutableStateOf(value = false) }
 
-    LaunchedEffect(permissionState.status.isGranted) {
-        val isPermissionGranted = permissionState.status.isGranted
+    LaunchedEffect(isPermissionGranted) {
         if (isPermissionGranted && !wasPermissionGranted) {
             onAction(MediaPickerAction.OnPermissionAccepted)
+            showAllFilesAccessDialog = !context.hasAllFilesAccess()
         }
         wasPermissionGranted = isPermissionGranted
     }
@@ -253,9 +259,9 @@ internal fun MediaPickerScreenContent(
                 )
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            if (!permissionState.status.isGranted) {
+            if (!isPermissionGranted) {
                 PermissionMissingView(
-                    isGranted = permissionState.status.isGranted,
+                    isGranted = false,
                     showRationale = permissionState.status.shouldShowRationale,
                     permission = permissionState.permission,
                     launchPermissionRequest = { permissionState.launchPermissionRequest() },
@@ -313,6 +319,16 @@ internal fun MediaPickerScreenContent(
                 }
             }
         }
+    }
+
+    if (showAllFilesAccessDialog) {
+        AllFilesAccessDialog(
+            onConfirm = {
+                showAllFilesAccessDialog = false
+                context.openAllFilesAccessSettings()
+            },
+            onDismiss = { showAllFilesAccessDialog = false },
+        )
     }
 
     if (showQuickSettingsDialog) {

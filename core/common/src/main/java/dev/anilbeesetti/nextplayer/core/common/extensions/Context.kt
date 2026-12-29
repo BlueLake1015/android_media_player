@@ -18,8 +18,10 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Log
 import android.util.TypedValue
+import android.webkit.MimeTypeMap
 import androidx.core.graphics.drawable.toBitmapOrNull
 import androidx.core.text.isDigitsOnly
+import dev.xvcore.XvFormats
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
@@ -33,6 +35,17 @@ import kotlinx.coroutines.withContext
 import org.mozilla.universalchardet.UniversalDetector
 
 val VIDEO_COLLECTION_URI: Uri = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+
+/** Every file, including videos that Android doesn't label as video. */
+val FILES_COLLECTION_URI: Uri = MediaStore.Files.getContentUri("external")
+
+/** Types libVLC plays but Android doesn't label as video. PS is mostly PostScript documents. */
+val UNLABELLED_VIDEO_EXTENSIONS: Set<String> by lazy {
+    (XvFormats.videoExtensions - "ps").filterNot {
+        MimeTypeMap.getSingleton().getMimeTypeFromExtension(it)
+            ?.startsWith(prefix = "video/") == true
+    }.toSet()
+}
 
 private var isTelevisionCache: Boolean? = null
 
@@ -248,12 +261,25 @@ fun Context.getFilenameFromContentUri(uri: Uri): String? {
 
 fun Context.getMediaContentUri(uri: Uri): Uri? {
     val path = getPath(uri = uri) ?: return null
+    return findMediaItem(
+        collection = VIDEO_COLLECTION_URI,
+        path = path,
+    ) ?: if (File(path).extension.lowercase() in UNLABELLED_VIDEO_EXTENSIONS) {
+        findMediaItem(
+            collection = FILES_COLLECTION_URI,
+            path = path,
+        )
+    } else {
+        null
+    }
+}
 
+private fun Context.findMediaItem(collection: Uri, path: String): Uri? {
     val column = MediaStore.Video.Media._ID
     val projection = arrayOf(column)
     try {
         contentResolver.query(
-            VIDEO_COLLECTION_URI,
+            collection,
             projection,
             "${MediaStore.Images.Media.DATA} = ?",
             arrayOf(path),
@@ -263,7 +289,7 @@ fun Context.getMediaContentUri(uri: Uri): Uri? {
                 val index = cursor.getColumnIndexOrThrow(column)
                 val id = cursor.getLong(index)
                 return ContentUris.withAppendedId(
-                    VIDEO_COLLECTION_URI,
+                    collection,
                     id,
                 )
             }

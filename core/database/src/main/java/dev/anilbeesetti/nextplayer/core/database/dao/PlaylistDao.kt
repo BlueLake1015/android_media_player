@@ -217,10 +217,10 @@ interface PlaylistDao {
     }
 
     @Transaction
-    suspend fun removeMissingLocalItems(existingUris: Set<String>) {
+    suspend fun removeMissingLocalItems(mayExist: (uri: String) -> Boolean) {
         val localPlaylistIds = getLocalPlaylistIds().toSet()
         val missingItems = getAllItems().filter {
-            it.playlistId in localPlaylistIds && it.uri !in existingUris
+            it.playlistId in localPlaylistIds && !mayExist(it.uri)
         }
         if (missingItems.isEmpty()) return
 

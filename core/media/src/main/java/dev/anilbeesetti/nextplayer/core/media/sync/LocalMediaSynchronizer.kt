@@ -3,15 +3,15 @@ package dev.anilbeesetti.nextplayer.core.media.sync
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import coil3.ImageLoader
 import dev.anilbeesetti.nextplayer.core.common.di.DiQualifiers
 import dev.anilbeesetti.nextplayer.core.common.extensions.getStorageVolumes
+import dev.anilbeesetti.nextplayer.core.common.extensions.isMediaStoreFile
 import dev.anilbeesetti.nextplayer.core.common.extensions.scanPaths
 import dev.anilbeesetti.nextplayer.core.common.extensions.scanStorage
-import dev.anilbeesetti.nextplayer.core.common.storagePermission
+import dev.anilbeesetti.nextplayer.core.common.hasAllFilesAccess
+import dev.anilbeesetti.nextplayer.core.common.hasStoragePermission
 import dev.anilbeesetti.nextplayer.core.database.converter.UriListConverter
 import dev.anilbeesetti.nextplayer.core.database.dao.MediumStateDao
 import dev.anilbeesetti.nextplayer.core.database.dao.PlaylistDao
@@ -61,21 +61,20 @@ class LocalMediaSynchronizer(
         mediaSyncingJob?.cancel()
     }
 
-    private fun Context.hasStoragePermission(): Boolean = ContextCompat.checkSelfPermission(
-        this,
-        storagePermission,
-    ) ==
-        PackageManager.PERMISSION_GRANTED
-
     private suspend fun updateMedia(media: List<MediaVideo>) = withContext(Dispatchers.Default) {
         if (!context.hasStoragePermission()) return@withContext
 
         val currentMediaUris = media.mapTo(destination = mutableSetOf()) { it.uri.toString() }
 
-        playlistDao.removeMissingLocalItems(existingUris = currentMediaUris)
+        // Without "All files access" some videos are out of sight, which doesn't mean deleted.
+        val hasAllFilesAccess = context.hasAllFilesAccess()
+        fun mayExist(uri: String): Boolean = uri in currentMediaUris ||
+            (!hasAllFilesAccess && uri.toUri().isMediaStoreFile)
+
+        playlistDao.removeMissingLocalItems(mayExist = ::mayExist)
 
         val (wantedMediaStates, unwantedMediaStates) = mediumStateDao.getAll().first().partition {
-            it.uriString in currentMediaUris ||
+            mayExist(uri = it.uriString) ||
                 !ContentResolver.SCHEME_CONTENT.equals(
                     it.uriString.toUri().scheme,
                     ignoreCase = true,

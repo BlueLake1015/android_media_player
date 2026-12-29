@@ -1,5 +1,6 @@
 package dev.anilbeesetti.nextplayer.settings.screens.medialibrary
 
+import android.os.Build
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +20,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.anilbeesetti.nextplayer.core.common.openAllFilesAccessSettings
 import dev.anilbeesetti.nextplayer.core.model.ThumbnailGenerationStrategy
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.components.ClickablePreferenceItem
@@ -36,6 +39,7 @@ import dev.anilbeesetti.nextplayer.core.ui.components.rememberRestorableFocusSta
 import dev.anilbeesetti.nextplayer.core.ui.components.restorableFocusGroup
 import dev.anilbeesetti.nextplayer.core.ui.components.restorableFocusItem
 import dev.anilbeesetti.nextplayer.core.ui.components.tvFocusDown
+import dev.anilbeesetti.nextplayer.core.ui.composables.rememberHasAllFilesAccess
 import dev.anilbeesetti.nextplayer.core.ui.designsystem.NextIcons
 import dev.anilbeesetti.nextplayer.core.ui.theme.NextPlayerTheme
 import kotlin.math.roundToInt
@@ -59,7 +63,10 @@ private fun MediaLibraryPreferencesScreenContent(
     state: MediaLibraryPreferencesUiState,
     onAction: (MediaLibraryPreferencesUiEvent) -> Unit,
 ) {
+    val context = LocalContext.current
     val preferences = state.preferences
+    // Older versions of Android don't hide any files.
+    val supportsAllFilesAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
     var enableHistoryConfirmation by rememberSaveable { mutableStateOf<Boolean?>(value = null) }
 
     val focusState = rememberRestorableFocusState()
@@ -156,8 +163,22 @@ private fun MediaLibraryPreferencesScreenContent(
                     icon = NextIcons.FolderOff,
                     onClick = { onAction(MediaLibraryPreferencesUiEvent.OpenFolders) },
                     isFirstItem = true,
-                    isLastItem = true,
+                    isLastItem = !supportsAllFilesAccess,
                 )
+                if (supportsAllFilesAccess) {
+                    PreferenceSwitch(
+                        modifier = Modifier.restorableFocusItem(
+                            state = focusState,
+                            key = "all_files_access",
+                        ),
+                        title = stringResource(id = R.string.all_files_access),
+                        description = stringResource(id = R.string.all_files_access_desc),
+                        icon = NextIcons.Storage,
+                        isChecked = rememberHasAllFilesAccess(),
+                        onClick = context::openAllFilesAccessSettings,
+                        isLastItem = true,
+                    )
+                }
             }
 
             ListSectionTitle(text = stringResource(id = R.string.history))

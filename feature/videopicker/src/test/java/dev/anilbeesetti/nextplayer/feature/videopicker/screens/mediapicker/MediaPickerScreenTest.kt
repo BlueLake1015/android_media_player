@@ -1,14 +1,17 @@
 package dev.anilbeesetti.nextplayer.feature.videopicker.screens.mediapicker
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.Application
 import android.content.pm.PackageManager
+import android.os.Process
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -39,11 +43,13 @@ import dev.anilbeesetti.nextplayer.core.ui.components.TopLevelFabState
 import dev.anilbeesetti.nextplayer.core.ui.theme.NextPlayerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowEnvironment
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [36])
@@ -51,6 +57,22 @@ class MediaPickerScreenTest {
 
     @get:Rule
     val composeRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun denyAllFilesAccess() {
+        ShadowEnvironment.addExternalDir("storage")
+        setAllFilesAccess(mode = AppOpsManager.MODE_ERRORED)
+    }
+
+    private fun setAllFilesAccess(mode: Int) {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(application.getSystemService(AppOpsManager::class.java)).setMode(
+            "android:manage_external_storage",
+            Process.myUid(),
+            application.packageName,
+            mode,
+        )
+    }
 
     @Test
     fun rootResumeFabUsesAutomaticPlaylistInEveryViewMode() {
@@ -202,6 +224,71 @@ class MediaPickerScreenTest {
         composeRule.waitForIdle()
 
         assertTrue(MediaPickerAction.OnPermissionAccepted in actions)
+        composeRule.onNodeWithText(text = "Show all your videos?").assertIsDisplayed()
+        composeRule.onNodeWithText(text = "Not now").performClick()
+        composeRule.onNodeWithText(text = "Show all your videos?").assertDoesNotExist()
+    }
+
+    @Test
+    fun allFilesAccessAloneIsEnoughToShowTheLibrary() {
+        setAllFilesAccess(mode = AppOpsManager.MODE_ALLOWED)
+        composeRule.setContent {
+            NextPlayerTheme {
+                MediaPickerScreenContent(
+                    state = MediaPickerUiState(
+                        folderName = null,
+                        mediaDataState = DataState.Success(
+                            value = MediaHolder(
+                                folders = listOf(element = Folder.sample.copy(name = "Films")),
+                                videos = emptyList(),
+                            ),
+                        ),
+                    ),
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(text = "Films").assertIsDisplayed()
+        composeRule.onNodeWithText(text = "Show all your videos?").assertDoesNotExist()
+    }
+
+    @Test
+    fun renamingKeepsTheExtension() {
+        val actions = mutableListOf<MediaPickerAction>()
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(application).grantPermissions(Manifest.permission.READ_MEDIA_VIDEO)
+        val video = Video.sample.copy(
+            nameWithExtension = "Old.rmvb",
+            uriString = "content://media/external/file/1",
+        )
+        composeRule.setContent {
+            NextPlayerTheme {
+                MediaPickerScreenContent(
+                    state = MediaPickerUiState(
+                        folderName = null,
+                        mediaDataState = DataState.Success(
+                            value = MediaHolder(
+                                folders = emptyList(),
+                                videos = listOf(element = video),
+                            ),
+                        ),
+                    ),
+                    onAction = actions::add,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText(text = "Old").performTouchInput { longClick() }
+        composeRule.onNodeWithText(text = "Rename")
+            .performSemanticsAction(key = SemanticsActions.OnClick)
+        composeRule.onNodeWithText(text = "Done").performClick()
+
+        assertTrue(
+            MediaPickerAction.RenameVideo(
+                uri = video.uriString.toUri(),
+                to = "Old.rmvb",
+            ) in actions,
+        )
     }
 
     @Test

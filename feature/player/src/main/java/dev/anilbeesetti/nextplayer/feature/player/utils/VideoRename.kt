@@ -3,9 +3,11 @@ package dev.anilbeesetti.nextplayer.feature.player.utils
 import android.content.ContentResolver
 import android.net.Uri
 import android.provider.MediaStore
+import dev.anilbeesetti.nextplayer.core.common.extensions.isMediaStoreFile
 
 internal fun Uri.isMediaStoreVideo(): Boolean {
     if (scheme != ContentResolver.SCHEME_CONTENT || authority != MediaStore.AUTHORITY) return false
+    if (isMediaStoreFile) return true
     val segments = pathSegments
     return segments.size == 4 && segments[1] == "video" &&
         segments[2] == "media" && segments[3].toLongOrNull() != null

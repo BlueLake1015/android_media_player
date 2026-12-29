@@ -26,6 +26,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":xvcore"))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.kotlinx.coroutines.android)

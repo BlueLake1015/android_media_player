@@ -24,9 +24,11 @@ import androidx.annotation.RequiresApi
 import dev.anilbeesetti.nextplayer.core.common.extensions.deleteMedia
 import dev.anilbeesetti.nextplayer.core.common.extensions.getFilenameFromUri
 import dev.anilbeesetti.nextplayer.core.common.extensions.getPath
+import dev.anilbeesetti.nextplayer.core.common.extensions.isMediaStoreFile
 import dev.anilbeesetti.nextplayer.core.common.extensions.isValidFileName
 import dev.anilbeesetti.nextplayer.core.common.extensions.scanPaths
 import dev.anilbeesetti.nextplayer.core.common.extensions.updateMedia
+import dev.anilbeesetti.nextplayer.core.common.hasAllFilesAccess
 import dev.anilbeesetti.nextplayer.core.common.service.SuspendActivityResultLauncher
 import dev.anilbeesetti.nextplayer.core.common.service.registerForSuspendActivityResult
 import java.io.File
@@ -102,6 +104,7 @@ class LocalMediaOperationsService(private val context: Context) : MediaOperation
             Intent().apply {
                 type = "video/*"
                 action = Intent.ACTION_SEND_MULTIPLE
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 putParcelableArrayListExtra(
                     Intent.EXTRA_STREAM,
                     ArrayList(uris),
@@ -552,7 +555,8 @@ class LocalMediaOperationsService(private val context: Context) : MediaOperation
         onProgress: suspend (Long) -> Unit,
     ): CopyResult? {
         val mimeType = MimeTypeMap.getSingleton()
-            .getMimeTypeFromExtension(File(name).extension.lowercase()) ?: "video/*"
+            .getMimeTypeFromExtension(File(name).extension.lowercase())
+            ?: "application/octet-stream"
         val destUri = runCatching {
             DocumentsContract.createDocument(
                 contentResolver,
@@ -646,18 +650,22 @@ class LocalMediaOperationsService(private val context: Context) : MediaOperation
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun requestWriteAccessR(uris: List<Uri>): Boolean = runMediaWriteRequests(
-        uris = uris.filter {
-            context.checkUriPermission(
-                it,
-                Process.myPid(),
-                Process.myUid(),
-                Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-            ) != PackageManager.PERMISSION_GRANTED
-        },
-        itemExists = ::mediaExists,
-        request = ::requestWriteR,
-    )
+    private suspend fun requestWriteAccessR(uris: List<Uri>): Boolean {
+        // Android's own dialog would only repeat what "All files access" already allows.
+        if (context.hasAllFilesAccess()) return true
+        return runMediaWriteRequests(
+            uris = uris.filter {
+                context.checkUriPermission(
+                    it,
+                    Process.myPid(),
+                    Process.myUid(),
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                ) != PackageManager.PERMISSION_GRANTED
+            },
+            itemExists = ::mediaExists,
+            request = ::requestWriteR,
+        )
+    }
 
     @RequiresApi(Build.VERSION_CODES.R)
     private suspend fun requestWriteR(uris: List<Uri>): Boolean = requestMediaAccess(
@@ -673,24 +681,52 @@ class LocalMediaOperationsService(private val context: Context) : MediaOperation
         )?.resultCode == Activity.RESULT_OK
 
     @RequiresApi(Build.VERSION_CODES.R)
-    private suspend fun deleteMediaR(uris: List<Uri>): Boolean = runMediaRequests(
-        items = uris,
-        itemExists = ::mediaExists,
+    private suspend fun deleteMediaR(uris: List<Uri>): Boolean = changeMediaR(
+        uris = uris,
         request = ::requestDeleteR,
+        changeFile = { contentResolver.deleteMedia(uri = it) },
     )
 
     @RequiresApi(Build.VERSION_CODES.R)
     private suspend fun trashMediaR(uris: List<Uri>, trashed: Boolean = true): Boolean =
-        runMediaRequests(
-            items = uris,
-            itemExists = ::mediaExists,
+        changeMediaR(
+            uris = uris,
             request = {
                 requestTrashR(
                     uris = it,
                     trashed = trashed,
                 )
             },
+            changeFile = {
+                contentResolver.updateMedia(
+                    uri = it,
+                    contentValues = ContentValues().apply {
+                        put(
+                            MediaStore.MediaColumns.IS_TRASHED,
+                            if (trashed) 1 else 0,
+                        )
+                    },
+                )
+            },
         )
+
+    /**
+     * Android's own dialog takes only items it labels as media. The library lists other files only
+     * with "All files access", which also allows changing them directly.
+     */
+    @RequiresApi(Build.VERSION_CODES.R)
+    private suspend fun changeMediaR(
+        uris: List<Uri>,
+        request: suspend (List<Uri>) -> Boolean,
+        changeFile: suspend (Uri) -> Boolean,
+    ): Boolean {
+        val (files, media) = uris.partition { it.isMediaStoreFile }
+        return runMediaRequests(
+            items = media,
+            itemExists = ::mediaExists,
+            request = request,
+        ) && files.map { changeFile(it) }.all { it }
+    }
 
     @RequiresApi(Build.VERSION_CODES.R)
     private suspend fun requestTrashR(uris: List<Uri>, trashed: Boolean): Boolean =

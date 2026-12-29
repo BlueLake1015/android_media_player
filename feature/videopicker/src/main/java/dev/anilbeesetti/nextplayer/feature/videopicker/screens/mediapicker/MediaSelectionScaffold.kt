@@ -246,7 +246,7 @@ internal fun MediaSelectionScaffold(
                 onAction(
                     MediaPickerAction.RenameVideo(
                         video.uriString.toUri(),
-                        to = it,
+                        to = it.withExtensionOf(video = video),
                     ),
                 )
                 selectionManager.exitSelectionMode()
@@ -421,6 +421,16 @@ private fun ProgressSection(label: String, fraction: Float?) {
             LinearProgressIndicator(modifier = barModifier)
         }
     }
+}
+
+/** Android adds an extension to a name without one, but not the right one for every video type. */
+private fun String.withExtensionOf(video: Video): String {
+    val extension = video.nameWithExtension.removePrefix(video.displayName)
+    val hasExtension = endsWith(
+        suffix = extension,
+        ignoreCase = true,
+    )
+    return if (hasExtension) this else this + extension
 }
 
 @Composable

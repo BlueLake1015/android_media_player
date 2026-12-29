@@ -1,6 +1,7 @@
 package dev.anilbeesetti.nextplayer.core.media.services
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.PendingIntent
 import android.content.ContentProvider
 import android.content.ContentResolver
@@ -12,9 +13,11 @@ import android.content.pm.ProviderInfo
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -42,6 +45,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowContentResolver
+import org.robolectric.shadows.ShadowEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 @Config(
@@ -77,6 +81,7 @@ class MediaTransferTest {
 
     @Before
     fun setUp() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) denyAllFilesAccess()
         shadowOf(
             RuntimeEnvironment.getApplication(),
         ).grantPermissions(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -104,6 +109,16 @@ class MediaTransferTest {
             provider,
         )
         MediaStoreShadow.requests.clear()
+    }
+
+    private fun denyAllFilesAccess() {
+        ShadowEnvironment.addExternalDir("storage")
+        shadowOf(context.getSystemService(AppOpsManager::class.java)).setMode(
+            "android:manage_external_storage",
+            Process.myUid(),
+            context.packageName,
+            AppOpsManager.MODE_ERRORED,
+        )
     }
 
     @After

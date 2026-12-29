@@ -136,10 +136,10 @@ class PlaylistDaoTest {
         )
 
         dao.removeMissingLocalItems(
-            existingUris = setOf(
+            mayExist = setOf(
                 "content://one",
                 "content://two",
-            ),
+            )::contains,
         )
 
         assertEquals(
@@ -399,7 +399,7 @@ class PlaylistDaoTest {
             ),
         )
 
-        dao.removeMissingLocalItems(existingUris = emptySet())
+        dao.removeMissingLocalItems(mayExist = { false })
 
         assertEquals(
             listOf(element = "https://example.com/live"),

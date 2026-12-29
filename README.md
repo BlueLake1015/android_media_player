@@ -52,13 +52,24 @@ and compatibility details.
 Next Player's ExoPlayer is replaced by **[XvCore](xvcore/README.md)**, a library in this repository that
 plays through libVLC and FFmpeg. Its README explains how to customise playback, FFmpeg and libVLC.
 
+## All files access
+
+Android 11 and later hide videos they don't recognise, such as RMVB, VOB and ISO, from apps. To list them, XvPlayer
+offers Android's "All files access" permission when it is first opened, and in Settings > Media library.
+Everything else works without it.
+
+Google Play accepts this permission only for some kinds of app and reviews each request. For a build
+without it, remove `MANAGE_EXTERNAL_STORAGE` from `app/src/main/AndroidManifest.xml`, and
+`AllFilesAccessDialog` and the settings switch that lead to it.
+
 ## Features
 
 - Native Android app with simple and easy-to-use interface
-- Completely free and open source and without any ads or excessive permissions
+- Completely free and open source and without any ads
 - Hardware decoding, with FFmpeg software decoding for everything else
 - Plays the files and network streams that VLC plays, including HLS, DASH, RTSP, RTMP and UDP
 - Opens M3U, PLS, XSPF and ASX playlists
+- Lists every video type it can play, see [All files access](#all-files-access)
 - Audio/Subtitle track selection
 - Vertical swipe to change brightness (left) / volume (right)
 - Horizontal swipe to seek through video
