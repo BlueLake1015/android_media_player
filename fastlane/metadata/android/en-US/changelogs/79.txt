@@ -1,6 +1,4 @@
-- Added HW+ playback and improved decoder fallback
-- See the active HDR format and switch to SDR on compatible devices
-- Find more player controls and live playback stats in the More menu
-- Select multiple search results or remove selected videos from history
-- Enter picture-in-picture while paused
-- Fixed legacy video playback, missing thumbnails, repeated M3U entries, and guest SMB sign-in
+First release of XvPlayer, based on Next Player 0.22.0
+- Plays through libVLC and FFmpeg, so it opens the files and network streams that VLC plays
+- Opens DVD images, videos inside ZIP files, and M3U, PLS, XSPF and ASX playlists
+- Can list video types that Android hides, such as RMVB, VOB and ISO

@@ -1,19 +1,22 @@
-Next Player is a native video player written in Kotlin and jetpack compose. It provides a simple and easy-to-use interface for users to play videos on their Android devices
+XvPlayer is a native Android video player with a simple, easy-to-use interface. It plays through libVLC and FFmpeg, so it opens the files and network streams that VLC plays.
 
 This project is still in development and is expected to have bugs
 
 Supported formats:
 
- * Audio: Vorbis, Opus, FLAC, ALAC, PCM/WAVE (μ-law, A-law), MP1, MP2, MP3, AMR (NB, WB), AAC (LC, ELD, HE; xHE on Android 9+), AC-3, E-AC-3, DTS, DTS-HD, TrueHD
- * Video: H.263, H.264 AVC (Baseline Profile; Main Profile on Android 6+), H.265 HEVC, MPEG-4 SP, VP8, VP9, AV1
- * Streaming: DASH, HLS, RTSP
- * Subtitles: SRT, SSA, ASS, TTML, VTT
+ * Video files: MKV, MP4, AVI, MOV, WMV, FLV, RM, RMVB, VOB, WebM, MPEG-TS and more
+ * DVD images (ISO), and videos inside ZIP files
+ * Streaming: HLS, DASH, RTSP, RTMP, RTP, UDP, HTTP
+ * Network storage: SMB, FTP, SFTP, WebDAV
+ * Playlists: M3U, PLS, XSPF, ASX
+ * Subtitles: SRT, SSA, ASS, VTT and more
 
 Key Features:
 
  * Native Android app with simple and easy-to-use interface
- * Completely free and open source and without any ads or excessive permissions
+ * Completely free and open source, without ads or tracking
  * Material 3 (you) support
+ * Hardware decoding, with software decoding for everything else
  * Audio/Subtitle track selection
  * Vertical swipe to change brightness (left) / volume (right)
  * Horizontal swipe to seek through video
@@ -22,14 +25,14 @@ Key Features:
  * Pinch to zoom in and zoom out
  * Resize (fit/stretch/crop/100%)
  * Volume boost
- * External subtitle support (long press subtitle icon)
+ * External subtitle support
  * Controls lock
- * No ads, tracking or excessive permissions
  * Picture in picture mode
 
-Project Repo: https://github.com/anilbeesetti/nextplayer
+Optional permission: Android hides some video types from apps, such as RMVB, VOB and ISO. With "All files access" turned on, XvPlayer lists those too. Everything else works without it.
 
-If you like my work, consider supporting me by buying me a coffee:
- - UPI: https://pay.upilink.in/pay/anilbeesetti811@ybl
- - PayPal: https://paypal.me/AnilBeesetti
- - Ko-fi: https://ko-fi.com/anilbeesetti
+XvPlayer is a modified version of Next Player by Anil Kumar Beesetti and contributors (https://github.com/anilbeesetti/nextplayer). It isn't affiliated with Next Player or VideoLAN.
+
+Source code (GPL-3.0): https://github.com/BlueLake1015/android_media_player
+
+The screenshots show Big Buck Bunny and Sintel, © Blender Foundation (blender.org), CC BY 3.0.

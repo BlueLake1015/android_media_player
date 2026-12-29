@@ -1,3 +1,5 @@
+![XvPlayer banner](fastlane/metadata/android/en-US/images/featureGraphic.png)
+
 # XvPlayer
 
 XvPlayer is an Android native video player written in Kotlin. It provides a simple and easy-to-use interface for users to play videos on their
@@ -8,14 +10,14 @@ contributors, and isn't affiliated with that project. Report bugs in [this repos
 
 ## Screenshots
 
-These are from Next Player, which has the same interface.
+They show the films Big Buck Bunny and Sintel, © Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/).
 
 ### Phone
 
 <div style="width:100%; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
 
 [<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width=19% alt="Home folders">](fastlane/metadata/android/en-US/images/phoneScreenshots/1.png)
-[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width=19% alt="Demo folder videos">](fastlane/metadata/android/en-US/images/phoneScreenshots/2.png)
+[<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width=19% alt="Videos in a folder">](fastlane/metadata/android/en-US/images/phoneScreenshots/2.png)
 [<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/3.png" width=19% alt="Quick settings">](fastlane/metadata/android/en-US/images/phoneScreenshots/3.png)
 [<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/4.png" width=19% alt="Grid view">](fastlane/metadata/android/en-US/images/phoneScreenshots/4.png)
 [<img src="fastlane/metadata/android/en-US/images/phoneScreenshots/6.png" width=19% alt="Search results">](fastlane/metadata/android/en-US/images/phoneScreenshots/6.png)
@@ -36,7 +38,7 @@ These are from Next Player, which has the same interface.
 <div style="width:100%; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">
 
 [<img src="fastlane/metadata/android/en-US/images/tvScreenshots/1.png" width=49% alt="TV home folders">](fastlane/metadata/android/en-US/images/tvScreenshots/1.png)
-[<img src="fastlane/metadata/android/en-US/images/tvScreenshots/2.png" width=49% alt="TV demo folder videos">](fastlane/metadata/android/en-US/images/tvScreenshots/2.png)
+[<img src="fastlane/metadata/android/en-US/images/tvScreenshots/2.png" width=49% alt="TV videos in a folder">](fastlane/metadata/android/en-US/images/tvScreenshots/2.png)
 [<img src="fastlane/metadata/android/en-US/images/tvScreenshots/4.png" width=49% alt="TV appearance settings">](fastlane/metadata/android/en-US/images/tvScreenshots/4.png)
 </div>
 
