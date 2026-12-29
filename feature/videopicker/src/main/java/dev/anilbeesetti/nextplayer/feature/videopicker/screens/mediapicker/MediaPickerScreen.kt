@@ -146,7 +146,7 @@ internal fun MediaPickerScreenContent(
                 MediaPickerAction.PlaySelectedItems(selectionItems = setOf(element = selectedItem)),
             )
 
-            null -> selectVideoFileLauncher.launch(input = "video/*")
+            null -> selectVideoFileLauncher.launch(input = "*/*")
         }
     }
 

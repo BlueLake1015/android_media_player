@@ -9,7 +9,7 @@ import dev.anilbeesetti.nextplayer.core.data.repository.PreferencesRepository
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkClient
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkClientFactory
 import dev.anilbeesetti.nextplayer.core.media.network.NetworkUri
-import dev.anilbeesetti.nextplayer.core.media.network.isNetworkVideoFile
+import dev.anilbeesetti.nextplayer.core.media.network.isNetworkMediaFile
 import dev.anilbeesetti.nextplayer.core.media.network.sftp.HostKeyMismatch
 import dev.anilbeesetti.nextplayer.core.model.ApplicationPreferences
 import dev.anilbeesetti.nextplayer.core.model.MediaLayoutMode
@@ -200,7 +200,7 @@ class NetworkBrowseViewModel(
             client.listFiles(path = path).fold(
                 onSuccess = { files ->
                     val visible = files
-                        .filter { it.isDirectory || isNetworkVideoFile(it.name) }
+                        .filter { it.isDirectory || isNetworkMediaFile(it.name) }
 
                     stateInternal.update {
                         it.copy(

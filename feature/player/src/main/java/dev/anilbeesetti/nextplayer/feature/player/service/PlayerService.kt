@@ -70,6 +70,7 @@ import dev.anilbeesetti.nextplayer.feature.player.extensions.videoDecoderMode
 import dev.anilbeesetti.nextplayer.feature.player.extensions.videoZoom
 import dev.anilbeesetti.nextplayer.feature.player.extensions.withExternalAudio
 import dev.anilbeesetti.nextplayer.feature.player.model.DecoderMode
+import dev.anilbeesetti.nextplayer.feature.player.utils.asExplicitPlaylistItem
 import dev.anilbeesetti.nextplayer.feature.player.utils.hasApiPosition
 import dev.anilbeesetti.nextplayer.feature.player.utils.isExplicitPlaylistItem
 import dev.xvcore.XvEngine
@@ -754,7 +755,12 @@ class PlayerService : MediaSessionService() {
         val player = XvPlayer.Builder(applicationContext)
             .setConfig(playerPreferences.toXvConfig(this))
             .setItemOptionsProvider(::xvItemOptions)
-            .setDataSourceFactory(dataSourceFactory)
+            // Saved SMB, FTP, SFTP and WebDAV connections hold the passwords and trusted keys.
+            .setDataSourceFactory(
+                dataSourceFactory,
+                NetworkUri.schemes,
+            )
+            .setPlaylistEntryMapper(MediaItem::asExplicitPlaylistItem)
             .setPauseWhenNoisy(playerPreferences.pauseOnHeadsetDisconnect)
             .apply { xvEngine?.let(::setEngine) }
             .build()
@@ -1065,7 +1071,7 @@ class PlayerService : MediaSessionService() {
 
     private fun MediaItem.isNetworkMediaItem(): Boolean {
         val uri = localConfiguration?.uri ?: return false
-        return uri.scheme?.lowercase() in REMOTE_SCHEMES || NetworkUri.isNetworkUri(uri = uri)
+        return uri.scheme?.lowercase() !in LOCAL_SCHEMES
     }
 
     private fun MediaItem.withArtwork(uri: Uri): MediaItem = buildUpon()
@@ -1080,9 +1086,10 @@ class PlayerService : MediaSessionService() {
 private const val PLAYER_LOG_TAG = "Player"
 private const val MAX_SESSION_ARTWORK_SIZE = 500
 
-/** Schemes the player streams over the network itself, as opposed to reading from local storage. */
-private val REMOTE_SCHEMES = setOf(
-    "http",
-    "https",
-    "rtsp",
+/** Everything else is a stream, whatever libVLC supports. */
+private val LOCAL_SCHEMES = setOf(
+    null,
+    ContentResolver.SCHEME_FILE,
+    ContentResolver.SCHEME_CONTENT,
+    ContentResolver.SCHEME_ANDROID_RESOURCE,
 )

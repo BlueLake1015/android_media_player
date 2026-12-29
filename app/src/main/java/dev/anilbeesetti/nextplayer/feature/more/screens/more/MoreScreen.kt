@@ -139,7 +139,7 @@ internal fun MoreScreenContent(state: MoreUiState, onAction: (MoreAction) -> Uni
                     }
                     FilledTonalButton(
                         modifier = Modifier.weight(weight = 1f).tvFocusRing(),
-                        onClick = { filePicker.launch(input = "video/*") },
+                        onClick = { filePicker.launch(input = "*/*") },
                     ) {
                         Icon(
                             imageVector = NextIcons.FileOpen,

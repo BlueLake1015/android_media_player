@@ -1,6 +1,7 @@
 package dev.xvcore
 
 import android.content.Context
+import android.net.Uri
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Surface
@@ -9,6 +10,7 @@ import android.view.SurfaceView
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
@@ -23,6 +25,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import java.io.IOException
 import kotlin.random.Random
 
 /**
@@ -36,6 +39,7 @@ class XvPlayer internal constructor(
     private val engine: XvEngine,
     private val audioFocus: XvAudioFocus?,
     private val optionsProvider: XvItemOptionsProvider,
+    private val entryMapper: (MediaItem) -> MediaItem,
     private val sessionId: Int,
     config: XvConfig,
 ) : SimpleBasePlayer(Looper.getMainLooper()) {
@@ -43,7 +47,9 @@ class XvPlayer internal constructor(
     class Builder(private val context: Context) {
         private var config = XvConfig()
         private var optionsProvider = XvItemOptionsProvider { XvItemOptions() }
+        private var entryMapper: (MediaItem) -> MediaItem = { it }
         private var dataSourceFactory: DataSource.Factory? = null
+        private var appSchemes = emptySet<String>()
         private var engine: XvEngine? = null
         private var handleAudioFocus = true
         private var pauseWhenNoisy = true
@@ -54,9 +60,21 @@ class XvPlayer internal constructor(
             optionsProvider = provider
         }
 
-        /** Used for `content://` media and for schemes libVLC can't open by itself. */
-        fun setDataSourceFactory(factory: DataSource.Factory) = apply {
+        /** Changes the items made from the entries of a playlist file or address. */
+        fun setPlaylistEntryMapper(mapper: (MediaItem) -> MediaItem) = apply {
+            entryMapper = mapper
+        }
+
+        /**
+         * libVLC opens every address itself, except [appSchemes], which go through [factory].
+         * The factory also serves requests with headers that libVLC can't send.
+         */
+        fun setDataSourceFactory(
+            factory: DataSource.Factory,
+            appSchemes: Set<String> = emptySet(),
+        ) = apply {
             dataSourceFactory = factory
+            this.appSchemes = appSchemes
         }
 
         /** Plays through [engine] instead of libVLC. */
@@ -75,6 +93,7 @@ class XvPlayer internal constructor(
                     config,
                     bridge(app),
                     sessionId,
+                    appSchemes,
                 ),
                 audioFocus = XvAudioFocus(
                     app,
@@ -82,6 +101,7 @@ class XvPlayer internal constructor(
                     pauseWhenNoisy,
                 ),
                 optionsProvider = optionsProvider,
+                entryMapper = entryMapper,
                 sessionId = sessionId,
                 config = config,
             )
@@ -94,6 +114,13 @@ class XvPlayer internal constructor(
     private class Entry(val uid: Any, var mediaItem: MediaItem) {
         var durationUs = C.TIME_UNSET
         var seekable = true
+        var opened = false
+
+        /** Where the item led to, when its address was only a pointer to the real stream. */
+        var target: Uri? = null
+
+        /** How many playlists or redirects led to this entry. */
+        var depth = 0
     }
 
     var config: XvConfig = config
@@ -146,6 +173,9 @@ class XvPlayer internal constructor(
 
     /** libVLC has to load the item again after it ends, stops or fails. */
     private var loaded = false
+
+    /** Where playback of the loaded item was last asked to start. */
+    private var requestedMs = 0L
     private var discontinuity: Int? = null
     private var firstFrame = false
     private var holder: SurfaceHolder? = null
@@ -182,7 +212,9 @@ class XvPlayer internal constructor(
         }
 
         override fun onReady() {
-            if (loaded) changeState(STATE_READY)
+            if (!loaded) return
+            entries.getOrNull(index)?.opened = true
+            changeState(STATE_READY)
         }
 
         override fun onTime(positionMs: Long) {
@@ -222,6 +254,8 @@ class XvPlayer internal constructor(
         }
 
         override fun onEnded() = handleEnded()
+
+        override fun onExpanded(entries: List<XvEntry>) = handleExpanded(entries)
 
         override fun onError(error: Throwable) {
             this@XvPlayer.error = error.toPlaybackException()
@@ -331,7 +365,8 @@ class XvPlayer internal constructor(
                 .setMediaItem(entry.mediaItem)
                 .setDurationUs(entry.durationUs)
                 .setIsSeekable(entry.seekable)
-                .setIsPlaceholder(entry.durationUs == C.TIME_UNSET)
+                // Live streams never report a duration, but they are real once they have opened.
+                .setIsPlaceholder(entry.durationUs == C.TIME_UNSET && !entry.opened)
                 .build()
         }
         val order = shuffledUids.map { uid -> entries.indexOfFirst { it.uid == uid } }
@@ -539,6 +574,7 @@ class XvPlayer internal constructor(
                 start,
                 clock.limitMs,
             )
+            requestedMs = start
             engine.seekTo(
                 start,
                 isScrubbingModeEnabled,
@@ -699,10 +735,11 @@ class XvPlayer internal constructor(
         }
         state = STATE_BUFFERING
         loaded = true
+        requestedMs = positionMs
         audioFocus?.update(wantsToPlay())
         engine.load(
             XvLoadRequest(
-                uri = source.uri,
+                uri = entries[index].target ?: source.uri,
                 startPositionMs = positionMs,
                 playWhenReady = wantsToPlay() && !isSuppressed(),
                 rate = parameters.speed,
@@ -713,6 +750,43 @@ class XvPlayer internal constructor(
             ),
         )
         updateClock()
+    }
+
+    private fun handleExpanded(found: List<XvEntry>) {
+        val current = entries.getOrNull(index)
+        if (!loaded || current == null) return
+        if (current.depth >= MAX_DEPTH) {
+            engineListener.onError(IOException("The playlist leads in circles"))
+            return
+        }
+        val single = found.singleOrNull()
+        if (single != null) {
+            // Still the same item to the user, so its history and title stay.
+            current.target = single.uri
+            current.depth++
+            load(requestedMs)
+        } else {
+            val added = found.map { entry ->
+                val item = MediaItem.Builder()
+                    .setUri(entry.uri)
+                    .setMediaId(entry.uri.toString())
+                    .setRequestMetadata(current.mediaItem.requestMetadata)
+                    .setMediaMetadata(MediaMetadata.Builder().setTitle(entry.title).build())
+                    .build()
+                newEntry(entryMapper(item)).also { it.depth = current.depth + 1 }
+            }
+            entries.removeAt(index)
+            entries.addAll(
+                index,
+                added,
+            )
+            shuffledUids = shuffledUids.flatMap { uid ->
+                if (uid == current.uid) added.map { it.uid }.shuffled() else listOf(uid)
+            }
+            load(0L)
+        }
+        applyPlayback()
+        invalidateState()
     }
 
     private fun handleEnded() {
@@ -892,6 +966,7 @@ class XvPlayer internal constructor(
 
     private companion object {
         const val DUCK = 0.2f
+        const val MAX_DEPTH = 5
         const val MAX_GUESS_MS = 1_000L
 
         val SELECTABLE = listOf(
@@ -918,7 +993,7 @@ class XvPlayer internal constructor(
         fun Throwable.toPlaybackException() = this as? PlaybackException ?: PlaybackException(
             message,
             this,
-            if (this is java.io.IOException) {
+            if (this is IOException) {
                 PlaybackException.ERROR_CODE_IO_UNSPECIFIED
             } else {
                 PlaybackException.ERROR_CODE_UNSPECIFIED

@@ -1,10 +1,16 @@
 package dev.xvcore
 
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
 import android.graphics.Color
 import android.graphics.SurfaceTexture
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.view.Surface
+import androidx.core.content.edit
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -17,6 +23,10 @@ import androidx.media3.extractor.metadata.Chapter
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.concurrent.thread
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -91,7 +101,10 @@ class XvCoreDeviceTest {
         sources: DataSource.Factory = DefaultDataSource.Factory(context),
     ): XvPlayer = onMain {
         XvPlayer.Builder(context)
-            .setDataSourceFactory(sources)
+            .setDataSourceFactory(
+                sources,
+                setOf("smb"),
+            )
             .setItemOptionsProvider { options }
             .setHandleAudioFocus(false)
             .build()
@@ -407,6 +420,112 @@ class XvCoreDeviceTest {
     }
 
     @Test
+    fun playsEveryKindOfPlaylistFile() {
+        val video = asset("rotated.mp4")
+        val sound = asset("ext.m4a")
+        val lists = mapOf(
+            "list.m3u" to "#EXTM3U\n#EXTINF:3,First\n${video.name}\n#EXTINF:12,Second\n$sound\n",
+            "list.pls" to "[playlist]\nFile1=$video\nTitle1=First\nFile2=$sound\n" +
+                "Title2=Second\nNumberOfEntries=2\nVersion=2\n",
+            "list.xspf" to """<?xml version="1.0" encoding="UTF-8"?>
+                <playlist version="1" xmlns="http://xspf.org/ns/0/"><trackList>
+                <track><location>file://$video</location><title>First</title></track>
+                <track><location>file://$sound</location><title>Second</title></track>
+                </trackList></playlist>""",
+            "list.asx" to """<asx version="3.0"><entry><title>First</title>
+                <ref href="file://$video"/></entry><entry><title>Second</title>
+                <ref href="file://$sound"/></entry></asx>""",
+        )
+        for ((name, text) in lists) {
+            val file = File(
+                context.cacheDir,
+                name,
+            ).apply { writeText(text) }
+            val player = open(MediaItem.fromUri(Uri.fromFile(file)))
+            waitUntil("$name to expand") { player.mediaItemCount == 2 }
+            waitUntil("$name to play") { player.isPlaying && player.currentPosition > 0 }
+            onMain {
+                // libVLC numbers the titles of ASX entries.
+                assertTrue(
+                    name,
+                    player.mediaMetadata.title.toString().endsWith("First"),
+                )
+                player.seekToNextMediaItem()
+            }
+            waitUntil("the second entry of $name") {
+                player.isPlaying && player.duration in 11_000L..13_000L
+            }
+            onMain { player.release() }
+        }
+    }
+
+    @Test
+    fun playsAVideoInsideAZipArchive() {
+        val archive = File(
+            context.cacheDir,
+            "films.zip",
+        )
+        ZipOutputStream(archive.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("folder/tracks.mkv"))
+            asset("tracks.mkv").inputStream().use { it.copyTo(zip) }
+        }
+        HandleProvider.handle = ParcelFileDescriptor.open(
+            archive,
+            ParcelFileDescriptor.MODE_READ_ONLY,
+        )
+        for (address in listOf(
+            Uri.fromFile(archive),
+            Uri.parse("content://dev.xvcore.test.handles/films"),
+        )) {
+            val player = open(MediaItem.fromUri(address))
+            waitUntil("playback of $address") {
+                player.isPlaying && player.currentPosition > 500 &&
+                    player.duration in 11_000L..13_000L
+            }
+            onMain { player.release() }
+            // Only the handle still reaches the archive.
+            archive.delete()
+        }
+    }
+
+    @Test
+    fun opensFilesThatHaveNoReadablePath() {
+        // A file that was deleted while open stands in for one that only a file handle reaches.
+        val source = asset("tracks.mkv")
+        val handle = ParcelFileDescriptor.open(
+            source,
+            ParcelFileDescriptor.MODE_READ_ONLY,
+        )
+        source.delete()
+        HandleProvider.handle = handle
+        val player = open(MediaItem.fromUri("content://dev.xvcore.test.handles/tracks"))
+        waitUntil("playback") { player.isPlaying && player.currentPosition > 500 }
+        onMain { player.seekTo(9_000L) }
+        waitUntil("seek") { player.currentPosition in 9_100L..11_900L }
+    }
+
+    /** Hands out an open file, the way another app does through "Open with". */
+    class HandleProvider : ContentProvider() {
+        override fun onCreate() = true
+        override fun openFile(uri: Uri, mode: String) = handle?.dup()
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, v: ContentValues?, w: String?, a: Array<String>?) = 0
+        override fun query(
+            uri: Uri,
+            columns: Array<String>?,
+            where: String?,
+            args: Array<String>?,
+            order: String?,
+        ): Cursor? = null
+
+        companion object {
+            var handle: ParcelFileDescriptor? = null
+        }
+    }
+
+    @Test
     fun reportsMissingFiles() {
         val player = open(MediaItem.fromUri("file:///sdcard/does-not-exist.mkv"))
         val deadline = SystemClock.elapsedRealtime() + 10_000
@@ -419,6 +538,80 @@ class XvCoreDeviceTest {
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
             error?.errorCode,
         )
+    }
+
+    @Test
+    fun firstVideoAfterInstallationWaitsForOneFontList() {
+        File(
+            context.getDir(
+                "vlc",
+                Context.MODE_PRIVATE,
+            ),
+            ".cache",
+        ).deleteRecursively()
+        val stored = context.getSharedPreferences(
+            "xvcore",
+            Context.MODE_PRIVATE,
+        )
+        stored.edit(commit = true) { clear() }
+        val prepared = thread { XvCore.prepare(context) }
+
+        val player = open(item("tracks.mkv"))
+        waitUntil(
+            "the first picture",
+            timeoutMs = 90_000L,
+        ) { player.isPlaying && player.currentPosition > 300L }
+
+        assertTrue(
+            "The video started before the font list was ready",
+            stored.contains("font_cache"),
+        )
+        prepared.join()
+    }
+
+    @Test
+    fun aPlayerThatNeverStopsDoesNotFreezeTheApp() {
+        val factory = DefaultDataSource.Factory(context)
+        val engine = onMain {
+            XvVlcEngine(
+                context,
+                XvConfig(),
+                XvMediaBridge(factory),
+                0,
+                emptySet(),
+            )
+        }
+        val player = onMain {
+            XvPlayer.Builder(context).setEngine(engine).setHandleAudioFocus(false).build()
+        }
+        this.player = player
+        onMain {
+            player.setVideoSurface(surface)
+            player.setMediaItem(item("tracks.mkv"))
+            player.play()
+            player.prepare()
+        }
+        waitUntil("playback") { player.isPlaying && player.currentPosition > 2_000L }
+
+        val never = CountDownLatch(1)
+        engine.holdSurface(never)
+        val newTexture = SurfaceTexture(false)
+        val newSurface = Surface(newTexture)
+        val started = SystemClock.elapsedRealtime()
+        onMain { player.setVideoSurface(newSurface) }
+        val blockedMs = SystemClock.elapsedRealtime() - started
+
+        assertTrue(
+            "The main thread waited $blockedMs ms",
+            blockedMs < 5_000L,
+        )
+        waitUntil("playback to carry on in a new player") {
+            player.isPlaying && player.currentPosition > 3_000L
+        }
+        onMain { player.release() }
+        never.countDown()
+        newSurface.release()
+        newTexture.release()
     }
 
     @Test

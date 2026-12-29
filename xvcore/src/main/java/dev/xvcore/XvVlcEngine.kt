@@ -5,11 +5,19 @@ import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.Log
 import android.view.Surface
+import androidx.annotation.VisibleForTesting
 import androidx.media3.common.util.UnstableApi
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import org.videolan.libvlc.Dialog
 import org.videolan.libvlc.LibVLC
 import org.videolan.libvlc.Media
 import org.videolan.libvlc.MediaPlayer
@@ -27,27 +35,77 @@ internal class XvVlcEngine(
     private var config: XvConfig,
     private val bridge: XvMediaBridge,
     private val audioSessionId: Int,
+    appSchemes: Set<String>,
 ) : XvEngine {
-    private class Native(val libVlc: LibVLC, val player: MediaPlayer)
+    private class Native(val libVlc: LibVLC, val player: MediaPlayer) {
+        /** Attaching and detaching a surface wait for a lock that libVLC holds while it stops. */
+        val surfaces = newHandler("XvCore surface")
+    }
 
+    private val sources = XvSources(
+        context,
+        bridge,
+        appSchemes,
+    )
     private val main = Handler(Looper.getMainLooper())
-    private val thread = HandlerThread("XvCore").apply { start() }
-    private val worker = Handler(thread.looper)
+    private var worker = newHandler("XvCore")
 
     /** Number of the newest load. Work and events that belong to older ones are dropped. */
     private val newest = AtomicInteger()
     private var active = 0
     private var listener: XvEngine.Listener? = null
 
+    /** What libVLC last wanted to tell the user, such as a missing password. */
+    private var message: String? = null
+
+    /**
+     * libVLC asks its questions here. The player has nobody to ask, so it declines, and reports
+     * the question as the reason when the item then fails.
+     */
+    private val dialogs = object : Dialog.Callbacks {
+        override fun onDisplay(dialog: Dialog.ErrorMessage) = remember(dialog)
+
+        override fun onDisplay(dialog: Dialog.LoginDialog) {
+            remember(dialog)
+            dialog.dismiss()
+        }
+
+        override fun onDisplay(dialog: Dialog.QuestionDialog) {
+            remember(dialog)
+            dialog.dismiss()
+        }
+
+        override fun onDisplay(dialog: Dialog.ProgressDialog) = Unit
+        override fun onCanceled(dialog: Dialog) = Unit
+        override fun onProgressUpdate(dialog: Dialog.ProgressDialog) = Unit
+
+        private fun remember(dialog: Dialog) {
+            message = listOfNotNull(
+                dialog.title,
+                dialog.text,
+            ).joinToString(": ")
+        }
+    }
+
+    /** Playlist entries keep the options their playlist gave them, so play the same objects. */
+    private var entries = emptyMap<Uri, IMedia>()
+
+    /** Used on [worker], where it changes in order with loading and stopping. */
+    private var openFile: ParcelFileDescriptor? = null
+
     private var native = create()
     private var request: XvLoadRequest? = null
     private var surface: Surface? = null
+    private var attached = false
     private var surfaceWidth = 0
     private var surfaceHeight = 0
     private var volume = 1f
+    private var rate = 1f
     private var subtitleDelayMs = 0L
     private var pendingSeekMs: Long? = null
+    private var lastTimeMs = 0L
     private var started = false
+    private var ready = false
     private var wantsToPlay = false
     private var sawFrame = false
     private var videoSize: XvVideoSize? = null
@@ -79,7 +137,7 @@ internal class XvVlcEngine(
 
     /** The UI gives the surface the shape it wants the picture to have, so fill all of it. */
     private fun fillSurface() {
-        val size = videoSize ?: return
+        val size = videoSize?.takeIf { started } ?: return
         if (surfaceWidth <= 0 || surfaceHeight <= 0) return
         // libVLC applies the shape before it rotates the picture.
         native.player.aspectRatio = if (size.rotated) {
@@ -94,12 +152,16 @@ internal class XvVlcEngine(
     }
 
     private fun create(): Native {
-        val libVlc = LibVLC(
+        val libVlc = XvCore.createLibVlc(
             context,
             XvVlcOptions.forInstance(
                 config,
                 audioSessionId,
             ),
+        )
+        Dialog.setCallbacks(
+            libVlc,
+            dialogs,
         )
         val player = MediaPlayer(libVlc)
         player.setEventListener { event -> if (native.player === player) onEvent(event) }
@@ -112,23 +174,39 @@ internal class XvVlcEngine(
     override fun load(request: XvLoadRequest) {
         this.request = request
         val id = newest.incrementAndGet()
+        debug { "#$id load from ${request.startPositionMs}, play=${request.playWhenReady}" }
         started = false
+        ready = false
         sawFrame = false
         videoSize = null
         pendingSeekMs = null
+        lastTimeMs = request.startPositionMs
         wantsToPlay = request.playWhenReady
+        rate = request.rate
+        message = null
+        val entry = entries[request.uri]?.takeIf { it.retain() }
         main.removeCallbacks(tracksChanged)
         val player = native.player
         val libVlc = native.libVlc
+        val surfaces = native.surfaces
         worker.post {
             // Skipping through a playlist queues several loads, and only the last one matters.
-            if (id != newest.get()) return@post
-            player.stop()
-            bridge.unpublishAll()
+            if (id == newest.get()) player.stop()
+            // Stopping can take so long that another player has taken over.
+            if (id == newest.get()) {
+                // The entries of an archive are read from the archive, so it has to stay open.
+                if (entry == null) closeSources() else rewindSource()
+                if (!XvFormats.isAudioFile(request.uri.lastPathSegment.orEmpty())) prepareFonts()
+            }
+            if (id != newest.get()) {
+                entry?.release()
+                return@post
+            }
             val media = try {
                 createMedia(
                     libVlc,
                     request,
+                    entry,
                 )
             } catch (error: IOException) {
                 main.post { if (id == newest.get()) listener?.onError(error) }
@@ -136,21 +214,49 @@ internal class XvVlcEngine(
             }
             player.media = media
             media.release()
+            // Without its surface, libVLC would start without a picture.
+            surfaces.finish()
             main.post { if (id == newest.get()) active = id }
             player.play()
             player.rate = request.rate
         }
     }
 
-    private fun createMedia(libVlc: LibVLC, request: XvLoadRequest): Media {
+    /** A video needs the font list to start, even when it has no subtitles. */
+    private fun prepareFonts() {
+        try {
+            XvCore.prepare(context)
+        } catch (error: IOException) {
+            // The item can still play, without what couldn't be stored.
+            Log.w(
+                TAG,
+                "Couldn't prepare libVLC",
+                error,
+            )
+        }
+    }
+
+    private fun createMedia(libVlc: LibVLC, request: XvLoadRequest, entry: IMedia?): IMedia {
         val options = request.options
-        val media = Media(
-            libVlc,
-            playable(
+        val media = entry ?: when (
+            val source = sources.resolve(
                 request.uri,
                 options.headers,
-            ),
-        )
+            )
+        ) {
+            is XvSource.Address -> Media(
+                libVlc,
+                source.uri,
+            )
+
+            is XvSource.OpenFile -> {
+                openFile = source.descriptor
+                Media(
+                    libVlc,
+                    source.descriptor.fileDescriptor,
+                )
+            }
+        }
         XvVlcOptions.applyDecoder(
             media,
             options.decoderMode,
@@ -177,22 +283,31 @@ internal class XvVlcEngine(
         return media
     }
 
-    private fun slave(uri: Uri) = playable(
-        uri,
-        emptyMap(),
-    ).toString()
+    private fun slave(uri: Uri) = sources.resolveSlave(uri).toString()
 
-    private fun playable(uri: Uri, headers: Map<String, String>): Uri = when {
-        uri.scheme == null -> Uri.fromFile(java.io.File(uri.toString()))
+    private fun closeSources() {
+        bridge.unpublishAll()
+        openFile?.close()
+        openFile = null
+    }
 
-        // libVLC can only send these two headers itself, see XvVlcOptions.
-        uri.scheme?.lowercase() in VLC_SCHEMES &&
-            headers.keys.all { it.lowercase() in XvVlcOptions.VLC_HEADERS } -> uri
-
-        else -> bridge.publish(
-            uri,
-            headers,
-        )
+    /** libVLC reads an open file from wherever the last reader stopped. */
+    private fun rewindSource() {
+        try {
+            openFile?.let {
+                Os.lseek(
+                    it.fileDescriptor,
+                    0,
+                    OsConstants.SEEK_SET,
+                )
+            }
+        } catch (error: ErrnoException) {
+            Log.w(
+                TAG,
+                "Couldn't rewind the open file",
+                error,
+            )
+        }
     }
 
     override fun play() {
@@ -208,16 +323,17 @@ internal class XvVlcEngine(
     override fun stop() {
         request = null
         started = false
-        newest.incrementAndGet()
+        val id = newest.incrementAndGet()
         main.removeCallbacks(tracksChanged)
         val player = native.player
         worker.post {
             player.stop()
-            bridge.unpublishAll()
+            if (id == newest.get()) closeSources()
         }
     }
 
     override fun seekTo(positionMs: Long, fast: Boolean) {
+        debug { "#$active seek to $positionMs, started=$started" }
         if (started) {
             native.player.setTime(
                 positionMs,
@@ -229,7 +345,8 @@ internal class XvVlcEngine(
     }
 
     override fun setRate(rate: Float) {
-        native.player.rate = rate
+        this.rate = rate
+        if (started) native.player.rate = rate
     }
 
     override fun setVolume(volume: Float) {
@@ -243,39 +360,93 @@ internal class XvVlcEngine(
     }
 
     override fun setSurface(surface: Surface?, width: Int, height: Int) {
-        val output = native.player.vlcVout
-        if (output.areViewsAttached()) output.detachViews()
+        debug { "#$active surface ${if (surface == null) "removed" else "${width}x$height"}" }
+        val replaced = !detachSurface()
         this.surface = surface
         surfaceWidth = width
         surfaceHeight = height
         attachSurface()
+        if (replaced) carryOn()
+    }
+
+    /**
+     * Once in a while a hardware decoder never stops, because of a race in VLC's mediacodec.c. Then
+     * this leaves the player behind and makes a new one, instead of freezing the app. Returns
+     * whether the player is still the same.
+     */
+    private fun detachSurface(): Boolean {
+        if (!attached) return true
+        attached = false
+        val output = native.player.vlcVout
+        native.surfaces.post { if (output.areViewsAttached()) output.detachViews() }
+        if (native.surfaces.finish()) return true
+        Log.w(
+            TAG,
+            "libVLC doesn't stop, so a new player takes over",
+        )
+        val old = native
+        newest.incrementAndGet()
+        started = false
+        releaseEntries()
+        disposeOn(
+            worker,
+            old,
+        )
+        worker = newHandler("XvCore")
+        native = create()
+        setVolume(volume)
+        return false
+    }
+
+    /** Loads the current item in a new player, where the old one was. */
+    private fun carryOn() {
+        val current = request ?: return
+        load(
+            current.copy(
+                startPositionMs = pendingSeekMs ?: lastTimeMs,
+                playWhenReady = wantsToPlay,
+                rate = rate,
+            ),
+        )
+    }
+
+    private fun disposeOn(last: Handler, old: Native) = last.post {
+        old.dispose()
+        last.looper.quitSafely()
     }
 
     private fun attachSurface() {
-        val target = surface?.takeIf { it.isValid } ?: return
+        val target = surface ?: return
         val output = native.player.vlcVout
-        output.setVideoSurface(
-            target,
-            null,
-        )
-        if (surfaceWidth > 0) {
-            output.setWindowSize(
-                surfaceWidth,
-                surfaceHeight,
+        attached = true
+        native.surfaces.post {
+            if (!target.isValid) return@post
+            output.setVideoSurface(
+                target,
+                null,
             )
+            output.attachViews()
         }
-        output.attachViews()
-        fillSurface()
+        resizeSurface()
     }
 
     override fun setSurfaceSize(width: Int, height: Int) {
         surfaceWidth = width
         surfaceHeight = height
-        if (surface == null) return
-        native.player.vlcVout.setWindowSize(
-            width,
-            height,
-        )
+        if (surface != null) resizeSurface()
+    }
+
+    private fun resizeSurface() {
+        val width = surfaceWidth
+        val height = surfaceHeight
+        if (width <= 0 || height <= 0) return
+        val output = native.player.vlcVout
+        native.surfaces.post {
+            output.setWindowSize(
+                width,
+                height,
+            )
+        }
         fillSurface()
     }
 
@@ -336,12 +507,12 @@ internal class XvVlcEngine(
 
     override fun configure(config: XvConfig) {
         this.config = config
+        detachSurface()
         val old = native
         newest.incrementAndGet()
         started = false
-        val output = old.player.vlcVout
-        if (output.areViewsAttached()) output.detachViews()
         old.player.setEventListener(null)
+        releaseEntries()
         // Both players use the same surface, so the old one must let go of it first.
         worker.post { old.dispose() }
         native = create()
@@ -353,14 +524,15 @@ internal class XvVlcEngine(
         newest.incrementAndGet()
         started = false
         main.removeCallbacks(tracksChanged)
+        detachSurface()
         val old = native
-        val output = old.player.vlcVout
-        if (output.areViewsAttached()) output.detachViews()
         old.player.setEventListener(null)
+        releaseEntries()
         worker.post {
             old.dispose()
+            closeSources()
             bridge.close()
-            thread.quitSafely()
+            Looper.myLooper()?.quitSafely()
         }
     }
 
@@ -368,17 +540,20 @@ internal class XvVlcEngine(
         player.stop()
         player.release()
         libVlc.release()
+        surfaces.looper.quitSafely()
     }
 
     private fun onEvent(event: MediaPlayer.Event) {
         // Events queued by the previous item can still arrive after a new load.
         if (active != newest.get()) return
+        debug { describe(event) }
         when (event.type) {
-            MediaPlayer.Event.Buffering -> when {
-                started -> listener?.onBuffering(event.buffering)
-
+            MediaPlayer.Event.Buffering -> if (event.buffering >= 100f) {
                 // An item that starts paused sends neither Playing nor Paused.
-                event.buffering >= 100f -> onStarted()
+                onStarted()
+                onBuffered()
+            } else if (ready) {
+                listener?.onBuffering(event.buffering)
             }
 
             MediaPlayer.Event.Playing, MediaPlayer.Event.Paused -> onStarted()
@@ -386,6 +561,8 @@ internal class XvVlcEngine(
             MediaPlayer.Event.TimeChanged -> {
                 // Some files, such as DVD video, only reveal their size once they are decoded.
                 if (sawFrame && videoSize == null) scheduleTracks()
+                if (started && !ready) onBuffered()
+                lastTimeMs = event.timeChanged
                 listener?.onTime(event.timeChanged)
             }
 
@@ -408,7 +585,8 @@ internal class XvVlcEngine(
 
             MediaPlayer.Event.EndReached -> {
                 started = false
-                listener?.onEnded()
+                val found = expand()
+                if (found.isEmpty()) listener?.onEnded() else listener?.onExpanded(found)
             }
 
             MediaPlayer.Event.EncounteredError -> {
@@ -417,9 +595,91 @@ internal class XvVlcEngine(
                     TAG,
                     "libVLC couldn't play the item",
                 )
-                listener?.onError(IOException("libVLC couldn't open or decode this media"))
+                listener?.onError(
+                    IOException(message ?: "libVLC couldn't open or decode this media"),
+                )
             }
         }
+    }
+
+    /** libVLC "plays" a playlist by listing what is in it. */
+    private fun expand(): List<XvEntry> {
+        val media = native.player.media ?: return emptyList()
+        val found = try {
+            contents(media)
+        } finally {
+            media.release()
+        }
+        if (found.isEmpty()) return emptyList()
+        releaseEntries()
+        entries = found.associateBy { it.uri }
+        return found.map {
+            XvEntry(
+                it.uri,
+                it.getMeta(IMedia.Meta.Title),
+            )
+        }
+    }
+
+    private fun contents(media: IMedia): List<IMedia> {
+        val list = media.subItems()
+        val found = try {
+            (0 until list.count).mapNotNull(list::getMediaAt)
+        } finally {
+            list.release()
+        }
+        return found.flatMap { entry ->
+            // Folders inside an archive have no address, only contents.
+            if (entry.uri.scheme != "vlc") return@flatMap listOf(entry)
+            try {
+                contents(entry)
+            } finally {
+                entry.release()
+            }
+        }
+    }
+
+    private fun releaseEntries() {
+        val old = entries.values
+        entries = emptyMap()
+        // One that is playing stays valid, because libVLC holds its own reference.
+        old.forEach { it.release() }
+    }
+
+    /** Turn on with `adb shell setprop log.tag.XvCore DEBUG`. */
+    private inline fun debug(text: () -> String) {
+        if (Log.isLoggable(
+                TAG,
+                Log.DEBUG,
+            )
+        ) {
+            Log.d(
+                TAG,
+                text(),
+            )
+        }
+    }
+
+    private fun describe(event: MediaPlayer.Event): String {
+        val name = when (event.type) {
+            MediaPlayer.Event.MediaChanged -> "media changed"
+            MediaPlayer.Event.Opening -> "opening"
+            MediaPlayer.Event.Buffering -> "buffering ${event.buffering}%"
+            MediaPlayer.Event.Playing -> "playing"
+            MediaPlayer.Event.Paused -> "paused"
+            MediaPlayer.Event.Stopped -> "stopped"
+            MediaPlayer.Event.EndReached -> "end reached"
+            MediaPlayer.Event.EncounteredError -> "error"
+            MediaPlayer.Event.TimeChanged -> "time ${event.timeChanged}"
+            MediaPlayer.Event.LengthChanged -> "length ${event.lengthChanged}"
+            MediaPlayer.Event.SeekableChanged -> "seekable ${event.seekable}"
+            MediaPlayer.Event.Vout -> "video outputs ${event.voutCount}"
+            MediaPlayer.Event.ESAdded -> "track added ${event.esChangedID}"
+            MediaPlayer.Event.ESDeleted -> "track removed ${event.esChangedID}"
+            MediaPlayer.Event.ESSelected -> "track selected ${event.esChangedID}"
+            else -> "event ${event.type}"
+        }
+        return "#$active $name"
     }
 
     private fun onStarted() {
@@ -427,6 +687,7 @@ internal class XvVlcEngine(
         started = true
         val player = native.player
         if (subtitleDelayMs != 0L) player.setSpuDelay(subtitleDelayMs * 1000)
+        if (rate != request?.rate) player.rate = rate
         pendingSeekMs?.let {
             player.setTime(
                 it,
@@ -437,8 +698,17 @@ internal class XvVlcEngine(
         // Play or pause may have been pressed while the item was opening.
         if (wantsToPlay && !player.isPlaying) player.play()
         if (!wantsToPlay && player.isPlaying) player.pause()
-        listener?.onReady()
         scheduleTracks()
+    }
+
+    /** libVLC says it is playing before it has anything to show, so wait for the first data. */
+    private fun onBuffered() {
+        if (ready) {
+            listener?.onBuffering(100f)
+        } else {
+            ready = true
+            listener?.onReady()
+        }
     }
 
     /** Files with many tracks announce them in a burst, so wait for it to finish. */
@@ -450,20 +720,28 @@ internal class XvVlcEngine(
         )
     }
 
+    /** Keeps the surface thread busy, as a decoder that never stops does. */
+    @VisibleForTesting
+    fun holdSurface(until: CountDownLatch) {
+        native.surfaces.post(until::await)
+    }
+
     private companion object {
         const val TAG = "XvCore"
         const val SLAVE_PRIORITY = 4
         const val TRACKS_DELAY_MS = 50L
+        const val SURFACE_TIMEOUT_MS = 1_500L
 
-        val VLC_SCHEMES = setOf(
-            "file",
-            "http",
-            "https",
-            "rtsp",
-            "rtp",
-            "udp",
-            "rtmp",
-            "mms",
-        )
+        fun newHandler(name: String) = Handler(HandlerThread(name).apply { start() }.looper)
+
+        /** Waits for the work posted so far. Returns false when it takes too long. */
+        fun Handler.finish(): Boolean {
+            val done = CountDownLatch(1)
+            post(done::countDown)
+            return done.await(
+                SURFACE_TIMEOUT_MS,
+                TimeUnit.MILLISECONDS,
+            )
+        }
     }
 }

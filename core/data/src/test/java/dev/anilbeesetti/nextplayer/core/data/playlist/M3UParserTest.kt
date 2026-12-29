@@ -129,7 +129,9 @@ class M3UParserTest {
                 https://example.com/video
                 content://provider/videos/1
                 file:///storage/emulated/0/video.mp4
-                ftp://example.com/not-supported
+                udp://@239.0.0.1:1234
+                rtmps://example.com/live/key?token=1
+                intent://example.com/not-supported
             """.trimIndent(),
             source = documentSource(),
         ).getOrThrow()
@@ -140,6 +142,8 @@ class M3UParserTest {
                 "https://example.com/video",
                 "content://provider/videos/1",
                 "file:///storage/emulated/0/video.mp4",
+                "udp://@239.0.0.1:1234",
+                "rtmps://example.com/live/key?token=1",
             ),
             result.items.map { it.uri },
         )
@@ -225,7 +229,7 @@ class M3UParserTest {
             source = remoteSource(),
         )
         val invalid = parser.parseContent(
-            content = "#EXTM3U\nftp://example.com/video\nrelative.ts",
+            content = "#EXTM3U\nintent://example.com/video\nrelative.ts",
             source = documentSource(),
         )
 

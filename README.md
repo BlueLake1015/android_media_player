@@ -72,6 +72,8 @@ and FFmpeg. Its README explains how to customise playback, FFmpeg and libVLC.
 - Native Android app with simple and easy-to-use interface
 - Completely free and open source and without any ads or excessive permissions
 - Hardware decoding, with FFmpeg software decoding for everything else
+- Plays the files and network streams that VLC plays, including HLS, DASH, RTSP, RTMP and UDP
+- Opens M3U, PLS, XSPF and ASX playlists
 - Audio/Subtitle track selection
 - Vertical swipe to change brightness (left) / volume (right)
 - Horizontal swipe to seek through video

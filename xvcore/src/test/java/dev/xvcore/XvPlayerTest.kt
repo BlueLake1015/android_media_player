@@ -31,6 +31,11 @@ class XvPlayerTest {
         engine = engine,
         audioFocus = null,
         optionsProvider = { options },
+        entryMapper = {
+            it.buildUpon()
+                .setMediaMetadata(it.mediaMetadata.buildUpon().setArtist("mapped").build())
+                .build()
+        },
         sessionId = 7,
         config = XvConfig(),
     )
@@ -552,6 +557,157 @@ class XvPlayerTest {
 
         player.isScrubbingModeEnabled = false
         assertTrue(engine.playing)
+        assertTrue(player.isPlaying)
+    }
+
+    @Test
+    fun playlistFilesBecomeAQueue() {
+        start(
+            "a",
+            "list",
+            "z",
+            index = 1,
+        )
+
+        engine.events?.onExpanded(
+            listOf(
+                XvEntry(
+                    Uri.parse("rtmp://example.com/one"),
+                    "One",
+                ),
+                XvEntry(
+                    Uri.parse("srt://example.com:9000"),
+                    null,
+                ),
+            ),
+        )
+        idle()
+
+        assertEquals(
+            listOf(
+                "a",
+                "rtmp://example.com/one",
+                "srt://example.com:9000",
+                "z",
+            ),
+            ids(),
+        )
+        assertEquals(
+            1,
+            player.currentMediaItemIndex,
+        )
+        assertEquals(
+            "One",
+            player.mediaMetadata.title.toString(),
+        )
+        assertEquals(
+            "mapped",
+            player.currentMediaItem?.mediaMetadata?.artist.toString(),
+        )
+        assertEquals(
+            Uri.parse("rtmp://example.com/one"),
+            engine.loads.last().uri,
+        )
+        assertTrue(engine.loads.last().playWhenReady)
+    }
+
+    @Test
+    fun redirectsKeepTheOriginalItem() {
+        start(
+            "page",
+            "b",
+        )
+
+        engine.events?.onExpanded(
+            listOf(
+                XvEntry(
+                    Uri.parse("https://cdn.example.com/v"),
+                    "x",
+                ),
+            ),
+        )
+        idle()
+
+        assertEquals(
+            listOf(
+                "page",
+                "b",
+            ),
+            ids(),
+        )
+        assertEquals(
+            "page",
+            player.currentMediaItem?.mediaId,
+        )
+        assertEquals(
+            Uri.parse("https://cdn.example.com/v"),
+            engine.loads.last().uri,
+        )
+        assertTrue(transitions.isEmpty())
+    }
+
+    @Test
+    fun redirectsStartWhereTheItemWasAskedToStart() {
+        start("archive")
+        engine.open()
+        engine.events?.onTime(400L)
+        val video = listOf(
+            XvEntry(
+                Uri.parse("zip://archive/video"),
+                null,
+            ),
+        )
+
+        engine.events?.onExpanded(video)
+        assertEquals(
+            0L,
+            engine.loads.last().startPositionMs,
+        )
+
+        player.seekTo(5_000L)
+        engine.events?.onExpanded(video)
+        assertEquals(
+            5_000L,
+            engine.loads.last().startPositionMs,
+        )
+    }
+
+    @Test
+    fun playlistsThatPointAtThemselvesFail() {
+        start("a")
+        val self = listOf(
+            XvEntry(
+                Uri.parse("file:///a.m3u"),
+                null,
+            ),
+        )
+
+        repeat(10) { if (player.playerError == null) engine.events?.onExpanded(self) }
+        idle()
+
+        assertNotNull(player.playerError)
+        assertTrue(engine.loads.size < 10)
+    }
+
+    @Test
+    fun liveStreamsAreRealWithoutADuration() {
+        player.setMediaItem(item("live"))
+        player.prepare()
+        player.play()
+        engine.events?.onSeekable(false)
+        engine.events?.onReady()
+        idle()
+
+        val window = player.currentTimeline.getWindow(
+            0,
+            androidx.media3.common.Timeline.Window(),
+        )
+        assertFalse(window.isPlaceholder)
+        assertFalse(player.isCurrentMediaItemSeekable)
+        assertEquals(
+            C.TIME_UNSET,
+            player.duration,
+        )
         assertTrue(player.isPlaying)
     }
 

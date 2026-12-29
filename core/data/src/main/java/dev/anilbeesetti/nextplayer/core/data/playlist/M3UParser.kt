@@ -7,6 +7,7 @@ import android.provider.OpenableColumns
 import dev.anilbeesetti.nextplayer.core.common.di.DiQualifiers
 import dev.anilbeesetti.nextplayer.core.model.M3UPlaylist
 import dev.anilbeesetti.nextplayer.core.model.M3UPlaylistItem
+import dev.xvcore.XvFormats
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URI
@@ -301,7 +302,8 @@ private fun URI.validated(acceptedSchemes: Set<String>): String? {
                 path.startsWith(char = '/')
         }
 
-        else -> null
+        // Multicast addresses such as udp://@239.0.0.1:1234 have no host in Java's terms.
+        else -> toString().takeIf { !isOpaque && !rawAuthority.isNullOrBlank() }
     }
 }
 
@@ -413,10 +415,7 @@ private inline fun <T> resultCatching(block: () -> T): Result<T> = try {
     Result.failure(exception = error)
 }
 
-private val MEDIA_SCHEMES = setOf(
-    "http",
-    "https",
-    "rtsp",
+private val MEDIA_SCHEMES = XvFormats.streamSchemes + setOf(
     "content",
     "file",
 )

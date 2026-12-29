@@ -1,34 +1,9 @@
 package dev.anilbeesetti.nextplayer.core.media.network
 
-/** Video file extensions surfaced while browsing network locations. */
-val networkVideoExtensions = setOf(
-    "mp4",
-    "m4v",
-    "mkv",
-    "webm",
-    "avi",
-    "mov",
-    "wmv",
-    "flv",
-    "mpeg",
-    "mpg",
-    "3gp",
-    "ts",
-    "m2ts",
-    "mts",
-    "vob",
-    "ogv",
-    "rmvb",
-    "asf",
-    "divx",
-    "f4v",
-)
+import dev.xvcore.XvFormats
 
-fun isNetworkVideoFile(name: String): Boolean = name.substringAfterLast(
-    delimiter = '.',
-    missingDelimiterValue = "",
-).lowercase() in
-    networkVideoExtensions
+/** Whether a file shown while browsing a network location can be played. */
+fun isNetworkMediaFile(name: String): Boolean = XvFormats.isMediaFile(name)
 
 fun networkVideoMimeType(name: String): String = when (
     name.substringAfterLast(
@@ -46,5 +21,5 @@ fun networkVideoMimeType(name: String): String = when (
     "mpeg", "mpg" -> "video/mpeg"
     "3gp" -> "video/3gpp"
     "ts", "m2ts", "mts" -> "video/mp2t"
-    else -> "video/*"
+    else -> if (XvFormats.isAudioFile(name)) "audio/*" else "video/*"
 }

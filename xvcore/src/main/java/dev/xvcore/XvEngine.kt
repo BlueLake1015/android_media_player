@@ -18,6 +18,12 @@ interface XvEngine {
         fun onVideoSize(width: Int, height: Int, pixelRatio: Float)
         fun onFirstFrame()
         fun onEnded()
+
+        /**
+         * The item turned out to be a playlist, or a page that points at the real stream.
+         * The listener loads the entries, whose [XvEntry.uri] the engine recognises.
+         */
+        fun onExpanded(entries: List<XvEntry>)
         fun onError(error: Throwable)
     }
 
@@ -79,6 +85,9 @@ data class XvTrack(
 ) {
     enum class Type { VIDEO, AUDIO, TEXT }
 }
+
+/** An entry of a playlist that libVLC opened. */
+data class XvEntry(val uri: Uri, val title: String?)
 
 data class XvChapter(val startMs: Long, val durationMs: Long, val title: String?)
 

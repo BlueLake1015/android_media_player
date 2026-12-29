@@ -53,10 +53,10 @@ class NextPlayerApplication :
             }
         }
         applicationScope.launch(Dispatchers.IO) {
-            runCatching { XvCore.prepareFonts(this@NextPlayerApplication) }.onFailure { error ->
+            runCatching { XvCore.prepare(this@NextPlayerApplication) }.onFailure { error ->
                 Logger.logError(
                     tag = TAG,
-                    message = "Couldn't prepare subtitle fonts: ${error.message}",
+                    message = "Couldn't prepare libVLC: ${error.message}",
                 )
             }
         }
