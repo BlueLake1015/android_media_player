@@ -58,10 +58,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.anilbeesetti.nextplayer.core.common.extensions.appIcon
+import dev.anilbeesetti.nextplayer.core.data.update.AppUpdateState
 import dev.anilbeesetti.nextplayer.core.ui.R
 import dev.anilbeesetti.nextplayer.core.ui.components.ClickablePreferenceItem
 import dev.anilbeesetti.nextplayer.core.ui.components.ListSectionTitle
 import dev.anilbeesetti.nextplayer.core.ui.components.NextTopAppBar
+import dev.anilbeesetti.nextplayer.core.ui.components.PreferenceSwitch
 import dev.anilbeesetti.nextplayer.core.ui.components.rememberTvListFocusRequester
 import dev.anilbeesetti.nextplayer.core.ui.components.tvFocusDown
 import dev.anilbeesetti.nextplayer.core.ui.components.tvListFocus
@@ -138,6 +140,12 @@ private fun AboutPreferencesScreenContent(
                 },
                 onLibrariesClick = { onAction(AboutPreferencesAction.OpenLibraries) },
             )
+            state.updates?.let { updates ->
+                Updates(
+                    updates = updates,
+                    onAction = onAction,
+                )
+            }
             ListSectionTitle(text = stringResource(id = R.string.donate))
             Column(
                 verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
@@ -210,6 +218,36 @@ private fun AboutPreferencesScreenContent(
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Updates(updates: UpdatesUiState, onAction: (AboutPreferencesAction) -> Unit) {
+    ListSectionTitle(text = stringResource(id = R.string.updates))
+    Column(
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        ClickablePreferenceItem(
+            title = stringResource(R.string.check_for_updates),
+            description = when (updates.state) {
+                AppUpdateState.Checking -> stringResource(R.string.checking_for_updates)
+                AppUpdateState.UpToDate -> stringResource(R.string.no_updates)
+                AppUpdateState.CheckFailed -> stringResource(R.string.update_check_failed)
+                else -> null
+            },
+            icon = NextIcons.Update,
+            onClick = { onAction(AboutPreferencesAction.CheckForUpdates) },
+            isFirstItem = true,
+        )
+        PreferenceSwitch(
+            title = stringResource(R.string.check_for_updates_automatically),
+            description = stringResource(R.string.check_for_updates_automatically_desc),
+            icon = NextIcons.History,
+            isChecked = updates.isAutomatic,
+            onClick = { onAction(AboutPreferencesAction.ToggleAutomaticUpdateCheck) },
+            isLastItem = true,
+        )
     }
 }
 

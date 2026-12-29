@@ -156,6 +156,13 @@ class MainActivity : FragmentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
+                    (state as? MainActivityUiState.Success)?.foundUpdate?.let { foundUpdate ->
+                        UpdateDialog(
+                            state = foundUpdate,
+                            onAction = viewModel::onAction,
+                        )
+                    }
+
                     val navState = rememberTopLevelNavState()
 
                     LaunchedEffect(key1 = pendingPlaylistId) {

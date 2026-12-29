@@ -7,6 +7,8 @@ plugins {
     alias(libs.plugins.koin.compiler)
 }
 
+val isBuildingBundle = gradle.startParameter.taskNames.any { it.lowercase().contains("bundle") }
+
 android {
     namespace = "dev.anilbeesetti.nextplayer"
 
@@ -70,11 +72,6 @@ android {
 
     splits {
         abi {
-            //noinspection WrongGradleMethod
-            val isBuildingBundle = gradle.startParameter.taskNames.any {
-                it.lowercase().contains("bundle")
-            }
-
             isEnable = !isBuildingBundle
             reset()
             include(
@@ -100,6 +97,15 @@ android {
         includeInApk = false
         // Disables dependency metadata when building Android App Bundles.
         includeInBundle = false
+    }
+}
+
+// Google Play, which gets the bundle, doesn't allow apps to update themselves.
+if (!isBuildingBundle) {
+    androidComponents {
+        onVariants(selector().withBuildType("release")) { variant ->
+            variant.sources.manifests.addStaticManifestFile("src/selfUpdate/AndroidManifest.xml")
+        }
     }
 }
 

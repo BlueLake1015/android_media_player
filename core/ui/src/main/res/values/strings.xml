@@ -614,4 +614,20 @@
     <string name="all_files_access_desc">Also show types that Android hides from apps, such as RMVB, VOB and ISO</string>
     <string name="show_all_video_files">Show all your videos?</string>
     <string name="show_all_video_files_info">Android hides some video files from apps, such as RMVB, VOB and ISO. To see them in your library, allow all files access for %1$s in the next screen.\n\nYou can change this later in Settings, under Media library.</string>
+    <string name="updates">Updates</string>
+    <string name="check_for_updates">Check for updates</string>
+    <string name="check_for_updates_automatically">Check automatically</string>
+    <string name="check_for_updates_automatically_desc">Look for a new version once a day</string>
+    <string name="checking_for_updates">Checking…</string>
+    <string name="no_updates">You have the latest version</string>
+    <string name="update_check_failed">Couldn\'t check for updates. Check your connection and try again.</string>
+    <string name="update_available">%1$s %2$s is available</string>
+    <string name="update_size">Download size: %1$s</string>
+    <string name="update_action">Update</string>
+    <string name="update_later">Later</string>
+    <string name="update_downloading">Downloading… %1$d%%</string>
+    <string name="update_downloaded">The update is ready. Installing it closes %1$s.</string>
+    <string name="update_install">Install</string>
+    <string name="update_download_failed">Couldn\'t download the update. Check your connection and free space, and try again.</string>
+    <string name="update_rejected">This update doesn\'t match your installed app, so it can\'t replace it.</string>
 </resources>

@@ -1,6 +1,8 @@
 package dev.anilbeesetti.nextplayer.core.data
 
+import android.os.Build
 import dev.anilbeesetti.nextplayer.core.data.repository.NetworkConnectionRepository
+import dev.anilbeesetti.nextplayer.core.data.update.GitHubReleases
 import dev.anilbeesetti.nextplayer.core.database.DatabaseModule
 import dev.anilbeesetti.nextplayer.core.datastore.di.DataStoreModule
 import dev.anilbeesetti.nextplayer.core.media.MediaModule
@@ -19,4 +21,10 @@ class DataModule {
     ): NetworkConnectionResolver = NetworkConnectionResolver { id ->
         repository.getConnection(id = id)
     }
+
+    @Single
+    fun providesGitHubReleases(): GitHubReleases = GitHubReleases(
+        url = BuildConfig.UPDATE_URL,
+        abis = Build.SUPPORTED_ABIS.toList(),
+    )
 }
