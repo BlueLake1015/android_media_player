@@ -297,6 +297,24 @@ class XvCoreDeviceTest {
         waitUntil("frames") { (player.stats?.displayedFrames ?: 0) > 5 }
     }
 
+    /** AUTO and HARDWARE_COPY use the device's AV1 decoder if it has one in hardware. */
+    @Test
+    fun playsAv1InEveryDecoderMode() {
+        val player = open()
+        XvDecoderMode.entries.forEach { mode ->
+            options = XvItemOptions(decoderMode = mode)
+            onMain { player.setMediaItem(item("av1.mp4")) }
+            waitUntil("playback with $mode") { player.isPlaying && player.currentPosition > 1_000L }
+            waitUntil("frames with $mode") { (player.stats?.displayedFrames ?: 0) > 5 }
+        }
+        onMain {
+            assertEquals(
+                MimeTypes.VIDEO_AV1,
+                player.groups(C.TRACK_TYPE_VIDEO)[0].getTrackFormat(0).sampleMimeType,
+            )
+        }
+    }
+
     @Test
     fun switchesAudioAndSubtitles() {
         val player = open(item("tracks.mkv"))

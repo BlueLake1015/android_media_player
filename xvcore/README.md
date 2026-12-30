@@ -92,10 +92,12 @@ patches in `libvlc/patches`:
 xvcore/libvlc/save-patch.sh vlc "Fix the clock of live streams"
 ```
 
-Out of the box this build differs from the published one in three ways:
+Out of the box this build differs from the published one in four ways:
 
 - It plays `srt://` streams.
 - It has the `sharpen` video filter.
+- It decodes AV1 in hardware on phones that can (Android 10 and later). Otherwise, and always with the
+  published library, dav1d decodes AV1 in software.
 - It fixes a race that once in a while keeps a hardware decoder from ever stopping. With the published
   library, playback then hangs until the player's surface changes.
 

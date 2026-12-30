@@ -1,0 +1,89 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: XvCore <xvcore@localhost>
+Date: Wed, 30 Dec 2026 22:23:04 +0100
+Subject: [PATCH] Decode AV1 in hardware
+
+---
+ modules/codec/omxil/mediacodec.c     | 16 ++++++++++++++++
+ modules/codec/omxil/mediacodec_jni.c | 10 +++++++++-
+ 2 files changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/modules/codec/omxil/mediacodec.c b/modules/codec/omxil/mediacodec.c
+index f5ff349..71bdc3d 100644
+--- a/modules/codec/omxil/mediacodec.c
++++ b/modules/codec/omxil/mediacodec.c
+@@ -575,6 +575,17 @@ static void StopMediaCodec(decoder_t *p_dec)
+     p_sys->api.stop(&p_sys->api);
+ }
+ 
++/* Reads the profile from the AV1CodecConfigurationRecord that demuxers and the
++ * packetizer provide. Returns -1 if there is none. */
++static int AV1GetProfile(const es_format_t *p_fmt)
++{
++    const uint8_t *p_extra = p_fmt->p_extra;
++
++    if (p_fmt->i_extra < 4 || p_extra[0] != 0x81 /* marker and version */)
++        return -1;
++    return p_extra[1] >> 5;
++}
++
+ /*****************************************************************************
+  * OpenDecoder: Create the decoder instance
+  *****************************************************************************/
+@@ -622,6 +633,11 @@ static int OpenDecoder(vlc_object_t *p_this, pf_MediaCodecApi_init pf_init)
+             }
+             mime = "video/avc";
+             break;
++        case VLC_CODEC_AV1:
++            if (i_profile == -1)
++                i_profile = AV1GetProfile(&p_dec->fmt_in);
++            mime = "video/av01";
++            break;
+         case VLC_CODEC_H263: mime = "video/3gpp"; break;
+         case VLC_CODEC_MP4V: mime = "video/mp4v-es"; break;
+         case VLC_CODEC_MPGV:
+diff --git a/modules/codec/omxil/mediacodec_jni.c b/modules/codec/omxil/mediacodec_jni.c
+index a9721c1..5d4d503 100644
+--- a/modules/codec/omxil/mediacodec_jni.c
++++ b/modules/codec/omxil/mediacodec_jni.c
+@@ -59,7 +59,7 @@ struct jfields
+     jclass buffer_info_class, byte_buffer_class;
+     jmethodID tostring;
+     jmethodID get_codec_count, get_codec_info_at, is_encoder, get_capabilities_for_type;
+-    jmethodID is_feature_supported;
++    jmethodID is_feature_supported, is_hardware_accelerated;
+     jfieldID profile_levels_field, profile_field, level_field;
+     jmethodID get_supported_types, get_name;
+     jmethodID create_by_codec_name, configure, start, stop, flush, release;
+@@ -115,6 +115,7 @@ static const struct member members[] = {
+     { "getSupportedTypes", "()[Ljava/lang/String;", "android/media/MediaCodecInfo", OFF(get_supported_types), METHOD, true },
+     { "getName", "()Ljava/lang/String;", "android/media/MediaCodecInfo", OFF(get_name), METHOD, true },
+     { "getCapabilitiesForType", "(Ljava/lang/String;)Landroid/media/MediaCodecInfo$CodecCapabilities;", "android/media/MediaCodecInfo", OFF(get_capabilities_for_type), METHOD, true },
++    { "isHardwareAccelerated", "()Z", "android/media/MediaCodecInfo", OFF(is_hardware_accelerated), METHOD, false }, /* API 29 */
+     { "isFeatureSupported", "(Ljava/lang/String;)Z", "android/media/MediaCodecInfo$CodecCapabilities", OFF(is_feature_supported), METHOD, false },
+     { "profileLevels", "[Landroid/media/MediaCodecInfo$CodecProfileLevel;", "android/media/MediaCodecInfo$CodecCapabilities", OFF(profile_levels_field), FIELD, true },
+     { "profile", "I", "android/media/MediaCodecInfo$CodecProfileLevel", OFF(profile_field), FIELD, true },
+@@ -354,6 +355,8 @@ char* MediaCodec_GetName(vlc_object_t *p_obj, const char *psz_mime,
+     int num_codecs;
+     jstring jmime;
+     char *psz_name = NULL;
++    /* libVLC has its own software AV1 decoder, dav1d. Only use hardware here. */
++    const bool b_hardware_only = !strcmp(psz_mime, "video/av01");
+ 
+     if (!(env = android_getEnv(p_obj, THREAD_NAME)))
+         return NULL;
+@@ -395,6 +398,11 @@ char* MediaCodec_GetName(vlc_object_t *p_obj, const char *psz_mime,
+         if ((*env)->CallBooleanMethod(env, info, jfields.is_encoder))
+             goto loopclean;
+ 
++        if (b_hardware_only
++         && (!jfields.is_hardware_accelerated
++          || !(*env)->CallBooleanMethod(env, info, jfields.is_hardware_accelerated)))
++            goto loopclean;
++
+         codec_capabilities = (*env)->CallObjectMethod(env, info,
+                                                       jfields.get_capabilities_for_type,
+                                                       jmime);
+-- 
+2.43.0
+
