@@ -77,7 +77,7 @@ To make a release:
 
 1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`, and describe the changes in
    `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. Commit and push.
-2. Run `tools/release.sh`. It builds the APKs with [our own libVLC](xvcore/README.md#libvlc-from-source), signs them
+2. Run `tools/release.sh`. It builds the APKs with [our own libVLC](xvcore/README.md#our-own-libvlc), signs them
    and writes `update.json`, all in `app/build/outputs/release`. Test the APKs.
 3. Run `tools/publish.py user@updates.example.com:/srv/updates/xvplayer` to upload them. From then on, everyone who
    has the app is offered the update.
@@ -109,7 +109,7 @@ address elsewhere.
 - Native Android app with simple and easy-to-use interface
 - Completely free and open source and without any ads
 - Hardware decoding, with FFmpeg software decoding for everything else
-- Plays the files and network streams that VLC plays, including HLS, DASH, RTSP, RTMP and UDP
+- Plays the files and network streams that VLC plays, including HLS, DASH, RTSP, RTMP, SRT and UDP
 - Opens M3U, PLS, XSPF and ASX playlists
 - Lists every video type it can play, see [All files access](#all-files-access)
 - Audio/Subtitle track selection

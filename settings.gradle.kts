@@ -30,8 +30,8 @@ include(":feature:player")
 include(":feature:settings")
 include(":feature:videopicker")
 include(":xvcore")
-// Builds libVLC from source instead of using VideoLAN's published library, see xvcore/README.md.
-if (providers.gradleProperty("libVlc").orNull == "source") {
+// Our own libVLC, unless libVlc in gradle.properties asks for VideoLAN's library. See xvcore/README.md.
+if (providers.gradleProperty("libVlc").orNull != "published") {
     include(":libvlc")
     project(":libvlc").projectDir = file("xvcore/libvlc")
 }

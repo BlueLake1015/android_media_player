@@ -123,7 +123,7 @@ object XvFormats {
 
     /**
      * Schemes of network streams, for recognising links. Playback isn't limited to these.
-     * SRT plays only with libVLC built from source, see xvcore/README.md.
+     * VideoLAN's published libVLC can't play SRT, our own can. See xvcore/README.md.
      */
     val streamSchemes: Set<String> = setOf(
         "ftp",

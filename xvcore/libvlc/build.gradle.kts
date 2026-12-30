@@ -1,5 +1,5 @@
-// libVLC built from source. It takes the place of VideoLAN's published library when the app is built
-// with libVlc=source, see xvcore/README.md.
+// Our own libVLC, built from source. Every build uses it, unless libVlc=published asks for VideoLAN's
+// library. See xvcore/README.md.
 plugins {
     alias(libs.plugins.androidLibrary)
 }

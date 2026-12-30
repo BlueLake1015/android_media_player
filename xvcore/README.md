@@ -19,8 +19,7 @@ HTTP, HLS, DASH, RTSP, RTP, UDP multicast, RTMP, RIST, MMS, NFS, UPnP and so on.
 PLS, XSPF, ASX), ZIP archives and links that redirect are expanded, and their entries become the
 queue. DVD images (ISO) play too.
 
-VideoLAN's published library has no SRT support. [Building libVLC from source](#libvlc-from-source) adds
-it. YouTube links don't play.
+SRT plays too, because we [build our own libVLC](#our-own-libvlc). YouTube links don't play.
 
 There are three exceptions, all in `XvSources`:
 
@@ -65,17 +64,12 @@ this with `FakeEngine`.
 **FFmpeg.** Edit `ffmpeg/config.sh` to change the version, codecs or build flags, and put source
 changes in `ffmpeg/patches/*.patch`. The next Gradle build rebuilds FFmpeg by itself.
 
-**libVLC.** By default the app uses VideoLAN's published build, set by `libvlc` in
-`gradle/libs.versions.toml`. To change VLC itself, or the FFmpeg that plays video, build it from source.
+**libVLC.** The app has its own build of VLC and of the FFmpeg that plays video, see below.
 
-## libVLC from source
+## Our own libVLC
 
-```sh
-./gradlew assembleDebug -PlibVlc=source
-```
-
-This downloads libVLC's source, compiles it and uses it instead of the published library. To always
-build this way, add `libVlc=source` to `gradle.properties`. Later builds only redo what changed.
+Every build uses libVLC compiled from source (`libVlc=source` in `gradle.properties`). The first build
+downloads the source and compiles it. Later builds only redo what changed.
 
 | To change | Do this |
 | --- | --- |
@@ -92,7 +86,7 @@ patches in `libvlc/patches`:
 xvcore/libvlc/save-patch.sh vlc "Fix the clock of live streams"
 ```
 
-Out of the box this build differs from the published one in five ways:
+Our build differs from VideoLAN's published library in five ways:
 
 - It plays `srt://` streams.
 - It has the `sharpen` video filter.
@@ -112,15 +106,24 @@ The first build takes about 10 minutes per CPU type on a 32-core computer, and a
 for each. Build one type while developing, with `-PxvcoreAbis=arm64-v8a`; a small change then takes a
 minute or two.
 
+A computer that can't compile it can use VideoLAN's published library, without the changes above:
+
+```sh
+./gradlew assembleDebug -PlibVlc=published
+```
+
+That library's version is `libvlc` in `gradle/libs.versions.toml`.
+
 ## Diagnosing
 
 `adb shell setprop log.tag.XvCore DEBUG` logs every libVLC event under the tag `XvCore`.
 
 ## Building
 
-Needs the Android NDK version named in `gradle/libs.versions.toml`, `make`, `curl` and, for x86_64
-assembly, `nasm`. The first build compiles FFmpeg for four CPU types, which takes a few minutes;
-later builds reuse `xvcore/.ffmpeg`. While developing, build one type only:
+Needs the Android NDK version named in `gradle/libs.versions.toml`, `make`, `curl`, `nasm` for x86_64
+assembly, and what [our own libVLC](#our-own-libvlc) needs. The first build compiles libVLC and FFmpeg for
+four CPU types; later builds reuse `xvcore/.libvlc` and `xvcore/.ffmpeg`. While developing, build one type
+only:
 
 ```sh
 ./gradlew :app:assembleDebug -PxvcoreAbis=arm64-v8a

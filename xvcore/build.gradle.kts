@@ -64,7 +64,7 @@ dependencies {
     api(libs.androidx.media3.datasource)
     // Only for the Chapter metadata type that the player UI reads.
     api(libs.androidx.media3.extractor)
-    // libVlc=source includes the project that builds libVLC, see README.md.
+    // Our own libVLC, or VideoLAN's library with -PlibVlc=published. See README.md.
     if (findProject(":libvlc") != null) {
         implementation(project(":libvlc"))
     } else {

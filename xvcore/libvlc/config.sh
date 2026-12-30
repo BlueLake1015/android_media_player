@@ -1,5 +1,5 @@
-# libVLC build used by XvCore when the app is built with libVlc=source. Edit this file to customise
-# it; the next Gradle build picks the change up. See xvcore/README.md.
+# The libVLC that XvCore plays with. Edit this file to customise it; the next Gradle build picks the
+# change up. See xvcore/README.md.
 #
 # Patches in patches/vlc, patches/libvlcjni and patches/ffmpeg are applied in name order.
 
