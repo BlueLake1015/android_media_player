@@ -104,6 +104,20 @@ address elsewhere.
 }
 ```
 
+## Building without a network
+
+The source of VLC, FFmpeg and the codec libraries is part of the repository, in `xvcore/sources`. Gradle, the
+Android libraries and the Android SDK aren't, because they take several gigabytes. To build on a computer
+that has no network:
+
+1. On a computer with a network, run `tools/offline-setup.sh`. It builds the app once and collects everything
+   else in the folder `offline`.
+2. Copy a fresh clone of the repository to the other computer, and put the folder `offline` into it. That
+   computer must run Linux on x86_64 and have the [build tools for libVLC](xvcore/README.md#our-own-libvlc).
+3. There, use `tools/offline-build.sh` in place of `./gradlew`, for example `tools/offline-build.sh assembleDebug`.
+
+Repeat this after changing a dependency.
+
 ## Features
 
 - Native Android app with simple and easy-to-use interface
