@@ -69,7 +69,19 @@ changes in `ffmpeg/patches/*.patch`. The next Gradle build rebuilds FFmpeg by it
 ## Our own libVLC
 
 Every build uses libVLC compiled from source (`libVlc=source` in `gradle.properties`). The first build
-downloads the source and compiles it. Later builds only redo what changed.
+compiles all of it. Later builds only redo what changed.
+
+The source is part of the repository, in `sources`, so this needs no network:
+
+| Folder or file | Content |
+| --- | --- |
+| `vlc-*.tar.xz`, `libvlcjni-*.tar.xz` | VLC and its Android wrapper, exactly as VideoLAN's commits in `libvlc/config.sh` |
+| `libraries` | FFmpeg for playback, dav1d and the other libraries that VLC is built with |
+| `tools` | Build tools that VLC compiles when the computer has none, or too old ones |
+| `ffmpeg-*.tar.xz` | The FFmpeg that reads media information and thumbnails |
+
+The build checks the libraries against VLC's checksums. The archive of libmysofa is ours: it lacks 240 MB of
+test recordings, see `libvlc/patches/vlc`.
 
 | To change | Do this |
 | --- | --- |
@@ -77,10 +89,10 @@ downloads the source and compiles it. Later builds only redo what changed.
 | VLC | Edit the source in `.libvlc/libvlcjni/vlc` and build |
 | VLC's Java classes and JNI | Edit the source in `.libvlc/libvlcjni/libvlc` and build |
 | The FFmpeg that plays video | Put changes to its source in `libvlc/patches/ffmpeg/*.patch`. Its build flags are in `vlc/contrib/src/ffmpeg/rules.mak` |
-| The VLC version | Set both commits in `libvlc/config.sh`; `VLC_TESTED_HASH` in libvlcjni's `buildsystem/get-vlc.sh` names the VLC commit that goes with a libvlcjni commit |
+| The VLC version | Set both commits in `libvlc/config.sh`; `VLC_TESTED_HASH` in libvlcjni's `buildsystem/get-vlc.sh` names the VLC commit that goes with a libvlcjni commit. Build once with a network, which adds the new archives to `sources`. Commit them and delete the old ones |
 
-The `.libvlc` folder isn't part of the repository, so save your edits as a patch. Every build applies the
-patches in `libvlc/patches`:
+The build unpacks the source into `.libvlc`, which isn't part of the repository. So save your edits as a
+patch. Every build applies the patches in `libvlc/patches`:
 
 ```sh
 xvcore/libvlc/save-patch.sh vlc "Fix the clock of live streams"
@@ -120,10 +132,9 @@ That library's version is `libvlc` in `gradle/libs.versions.toml`.
 
 ## Building
 
-Needs the Android NDK version named in `gradle/libs.versions.toml`, `make`, `curl`, `nasm` for x86_64
-assembly, and what [our own libVLC](#our-own-libvlc) needs. The first build compiles libVLC and FFmpeg for
-four CPU types; later builds reuse `xvcore/.libvlc` and `xvcore/.ffmpeg`. While developing, build one type
-only:
+Needs the Android NDK version named in `gradle/libs.versions.toml`, `make`, `nasm` for x86_64 assembly, and
+what [our own libVLC](#our-own-libvlc) needs. The first build compiles libVLC and FFmpeg for four CPU types;
+later builds reuse `xvcore/.libvlc` and `xvcore/.ffmpeg`. While developing, build one type only:
 
 ```sh
 ./gradlew :app:assembleDebug -PxvcoreAbis=arm64-v8a

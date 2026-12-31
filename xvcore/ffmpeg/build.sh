@@ -29,9 +29,10 @@ esac
 if [[ "$abi" == x86_64 ]] && ! command -v nasm >/dev/null; then extra+=(--disable-x86asm); fi
 
 mkdir -p "$cache"
-archive="$cache/ffmpeg-$FFMPEG_VERSION.tar.xz"
+archive="$here/../sources/ffmpeg-$FFMPEG_VERSION.tar.xz"
 hash_of() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
 if [[ ! -f "$archive" ]]; then
+    # Only after a version change. Commit the new archive, so that builds work without a network.
     # ABIs build in parallel, so download to a private name and move it into place.
     curl -fsSL --retry 3 -o "$archive.$$" "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
     mv -f "$archive.$$" "$archive"
@@ -40,7 +41,7 @@ fi
 
 work=$(mktemp -d "$cache/build-$abi.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-tar -xf "$archive" -C "$work" --strip-components=1
+tar --no-same-owner -xf "$archive" -C "$work" --strip-components=1
 cd "$work"
 for patch in "${patches[@]}"; do patch -p1 < "$patch" >&2; done
 

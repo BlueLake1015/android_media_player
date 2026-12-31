@@ -1,0 +1,31 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: XvCore <xvcore@localhost>
+Date: Thu, 31 Dec 2026 08:06:30 +0100
+Subject: [PATCH] Take a smaller archive of libmysofa
+
+---
+ contrib/src/mysofa/SHA512SUMS | 2 +-
+ contrib/src/mysofa/rules.mak  | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/contrib/src/mysofa/SHA512SUMS b/contrib/src/mysofa/SHA512SUMS
+index c027ee3..554dbbd 100644
+--- a/contrib/src/mysofa/SHA512SUMS
++++ b/contrib/src/mysofa/SHA512SUMS
+@@ -1 +1 @@
+-2058c94cd09aeeabe40975edd320d7447bd9e535108f32b2a5305c023c7bf89f0c2f44df182390b7e4be8f6ffc9b09c2e35817896bb5e63d3ec9f1bd5b7e972c  libmysofa-1.2.1.tar.gz
++9fc3002f5db1e94f2baea6f90536e18d548f845b5c26e93b8aabba2adb455b441e21d42c8e2a2ca0eb98ff8aee5b0f81f1efdcb61838f2af2fb054b0916b2579  libmysofa-1.2.1.tar.gz
+diff --git a/contrib/src/mysofa/rules.mak b/contrib/src/mysofa/rules.mak
+index cdd4a81..27bce64 100644
+--- a/contrib/src/mysofa/rules.mak
++++ b/contrib/src/mysofa/rules.mak
+@@ -1,5 +1,6 @@
+ # Mysofa
+ 
++# The archive in xvcore/sources lacks the 240 MB of recordings in tests/, so it has its own checksum.
+ MYSOFA_VERSION := 1.2.1
+ MYSOFA_URL = $(GITHUB)/hoene/libmysofa/archive/v$(MYSOFA_VERSION).tar.gz
+ 
+-- 
+2.43.0
+

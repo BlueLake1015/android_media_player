@@ -20,7 +20,7 @@ Use the checked-in Gradle wrapper and JDK 17:
 
 For faster feedback, target a module: `./gradlew :core:media:test`.
 
-The first build compiles our own libVLC from source, which needs Linux and takes about 10 minutes per CPU type. Add `-PxvcoreAbis=arm64-v8a` to build one type only. See `xvcore/README.md`.
+The first build compiles our own libVLC from source, which needs Linux and takes about 10 minutes per CPU type. The source is in `xvcore/sources`; builds must keep working without a network. Add `-PxvcoreAbis=arm64-v8a` to build one type only. See `xvcore/README.md`.
 
 ## Coding Style & Naming Conventions
 

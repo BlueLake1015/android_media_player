@@ -69,9 +69,13 @@ if [[ -f "$built/.xvcore" ]]; then
     fi
 fi
 
-export ANDROID_NDK=$ndk VLC_TARBALLS="$cache/tarballs" XV_LIBVLC_SETTINGS="$here/settings.sh"
+export ANDROID_NDK=$ndk VLC_TARBALLS="$sources/libraries" XV_LIBVLC_SETTINGS="$here/settings.sh"
 export MAKEFLAGS="-j${XV_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
-mkdir -p "$VLC_TARBALLS" "$cache/out"
+mkdir -p "$cache/out"
+# VLC builds the tools that this computer lacks.
+for archive in "$sources"/tools/*; do
+    [[ -f "$vlc/extras/tools/${archive##*/}" ]] || cp -p "$archive" "$vlc/extras/tools/"
+done
 # Debian and Ubuntu ship autopoint apart from gettext, so it is often missing. VLC can build it.
 tools="$vlc/extras/tools"
 if ! PATH="$tools/build/bin:$PATH" command -v autopoint >/dev/null; then
